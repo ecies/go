@@ -5,9 +5,6 @@ package eciesgo
 
 import (
 	"bytes"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
 	"fmt"
 )
 
@@ -27,48 +24,22 @@ const (
 // (16 bytes) and tag (16 bytes), then the encrypted message, which is as long
 // as msg. It returns an error if pubkey is not a point on secp256k1.
 func Encrypt(pubkey *PublicKey, msg []byte) ([]byte, error) {
-	var ct bytes.Buffer
-
-	// Generate ephemeral key
-	ek, err := GenerateKey()
+	ephemeral, err := GenerateKey()
 	if err != nil {
 		return nil, err
 	}
 
-	ct.Write(ek.PublicKey.Bytes(false))
-
-	// Derive shared secret
-	ss, err := ek.Encapsulate(pubkey)
+	key, err := ephemeral.Encapsulate(pubkey)
 	if err != nil {
 		return nil, err
 	}
 
-	// AES encryption
-	block, err := aes.NewCipher(ss)
+	sealed, err := symEncrypt(key, msg)
 	if err != nil {
-		return nil, fmt.Errorf("cannot create new aes block: %w", err)
+		return nil, err
 	}
 
-	nonce := make([]byte, nonceLength)
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, fmt.Errorf("cannot read random bytes for nonce: %w", err)
-	}
-
-	ct.Write(nonce)
-
-	aesgcm, err := cipher.NewGCMWithNonceSize(block, nonceLength)
-	if err != nil {
-		return nil, fmt.Errorf("cannot create aes gcm: %w", err)
-	}
-
-	ciphertext := aesgcm.Seal(nil, nonce, msg, nil)
-
-	tag := ciphertext[len(ciphertext)-tagLength:]
-	ct.Write(tag)
-	ciphertext = ciphertext[:len(ciphertext)-len(tag)]
-	ct.Write(ciphertext)
-
-	return ct.Bytes(), nil
+	return bytes.Join([][]byte{ephemeral.PublicKey.Bytes(false), sealed}, nil), nil
 }
 
 // Decrypt decrypts msg, a ciphertext in the format Encrypt returns, with the
@@ -80,42 +51,15 @@ func Decrypt(privkey *PrivateKey, msg []byte) ([]byte, error) {
 		return nil, fmt.Errorf("invalid length of message")
 	}
 
-	// Ephemeral sender public key
-	ethPubkey, err := NewPublicKeyFromBytes(msg[:uncompressedPublicKeyLength])
+	ephemeral, err := NewPublicKeyFromBytes(msg[:uncompressedPublicKeyLength])
 	if err != nil {
 		return nil, err
 	}
 
-	// Shift message
-	msg = msg[uncompressedPublicKeyLength:]
-
-	// Derive shared secret
-	ss, err := ethPubkey.Decapsulate(privkey)
+	key, err := ephemeral.Decapsulate(privkey)
 	if err != nil {
 		return nil, err
 	}
 
-	// AES decryption part
-	nonce := msg[:nonceLength]
-	tag := msg[nonceLength : nonceLength+tagLength]
-
-	// Create Golang-accepted ciphertext
-	ciphertext := bytes.Join([][]byte{msg[nonceLength+tagLength:], tag}, nil)
-
-	block, err := aes.NewCipher(ss)
-	if err != nil {
-		return nil, fmt.Errorf("cannot create new aes block: %w", err)
-	}
-
-	gcm, err := cipher.NewGCMWithNonceSize(block, nonceLength)
-	if err != nil {
-		return nil, fmt.Errorf("cannot create gcm cipher: %w", err)
-	}
-
-	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
-	if err != nil {
-		return nil, fmt.Errorf("cannot decrypt ciphertext: %w", err)
-	}
-
-	return plaintext, nil
+	return symDecrypt(key, msg[uncompressedPublicKeyLength:])
 }
