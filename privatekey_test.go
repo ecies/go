@@ -1,60 +1,113 @@
-package eciesgo
+package eciesgo_test
 
 import (
-	"crypto/subtle"
+	"encoding/hex"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	ecies "github.com/ecies/go/v2"
 )
 
-const privkeyBase = "f0e5b2c3ba4df3fdb3ecea30d0e60c4e4a31d1ba928f51783ae18bbd3cada572"
+func TestGenerateKey(t *testing.T) {
+	k1, err := ecies.GenerateKey()
+	require.NoError(t, err)
+	k2, err := ecies.GenerateKey()
+	require.NoError(t, err)
 
-var privkeys = []string{
-	"73d808dc0da21075f252937986a78c84f1c2abbd4649d597f9473e14209efc90",
-	"19848cb43883723309ace215ba1cbe80907f6e3faeaab32c68034d5f521a57de",
+	derived := ecies.NewPrivateKeyFromBytes(k1.Bytes())
+	require.True(t, derived.PublicKey.Equals(k1.PublicKey), "the public key is the private key times the generator")
+	require.False(t, k1.Equals(k2))
 }
 
-func TestNewPrivateKeyFromHex(t *testing.T) {
-	_, err := NewPrivateKeyFromHex(testingReceiverPrivkeyHex)
-	assert.NoError(t, err)
+func TestNewPrivateKey(t *testing.T) {
+	for _, v := range keyVectors {
+		t.Run(v.name, func(t *testing.T) {
+			fromHex := mustPrivateKey(t, v.privkey)
+			fromBytes := ecies.NewPrivateKeyFromBytes(decodeHex(t, v.privkey))
+
+			for _, k := range []*ecies.PrivateKey{fromHex, fromBytes} {
+				require.Equal(t, v.compressed, k.PublicKey.Hex(true))
+				require.Equal(t, v.uncompressed, k.PublicKey.Hex(false))
+			}
+		})
+	}
+}
+
+func TestNewPrivateKeyFromHexError(t *testing.T) {
+	k, err := ecies.NewPrivateKeyFromHex("zz")
+	require.EqualError(t, err, "cannot decode hex string: encoding/hex: invalid byte: U+007A 'z'")
+	require.Nil(t, k)
 }
 
 func TestPrivateKey_Hex(t *testing.T) {
-	privkey, err := GenerateKey()
-	if !assert.NoError(t, err) {
-		return
-	}
+	k := mustPrivateKey(t, receiverPrivkeyHex)
 
-	privkey.Hex()
+	require.Equal(t, receiverPrivkeyHex, k.Hex())
+	require.Equal(t, decodeHex(t, receiverPrivkeyHex), k.Bytes())
 }
 
 func TestPrivateKey_Equals(t *testing.T) {
-	privkey, err := GenerateKey()
-	if !assert.NoError(t, err) {
-		return
-	}
+	k := mustPrivateKey(t, receiverPrivkeyHex)
 
-	assert.True(t, privkey.Equals(privkey))
+	require.True(t, k.Equals(k))
+	require.True(t, k.Equals(mustPrivateKey(t, receiverPrivkeyHex)))
+	require.False(t, k.Equals(mustPrivateKey(t, keyVectors[0].privkey)))
 }
 
-func TestPrivateKey_UnsafeECDH(t *testing.T) {
-	privkey1, err := NewPrivateKeyFromHex(privkeyBase)
-	if !assert.NoError(t, err) {
-		return
+func TestPrivateKey_Encapsulate(t *testing.T) {
+	for _, v := range sharedKeyVectors {
+		t.Run(v.name, func(t *testing.T) {
+			a, b := mustPrivateKey(t, v.a), mustPrivateKey(t, v.b)
+
+			key, err := a.Encapsulate(b.PublicKey)
+			require.NoError(t, err)
+			require.Equal(t, v.encapsulated, hex.EncodeToString(key))
+		})
 	}
-	for _, key := range privkeys {
-		privkey2, err := NewPrivateKeyFromHex(key)
-		if !assert.NoError(t, err) {
-			return
+}
+
+func TestPrivateKey_ECDH(t *testing.T) {
+	for _, v := range sharedKeyVectors {
+		t.Run(v.name, func(t *testing.T) {
+			a, b := mustPrivateKey(t, v.a), mustPrivateKey(t, v.b)
+
+			ab, err := a.ECDH(b.PublicKey)
+			require.NoError(t, err)
+			require.Equal(t, v.ecdh, hex.EncodeToString(ab))
+
+			ba, err := b.ECDH(a.PublicKey)
+			require.NoError(t, err)
+			require.Equal(t, v.ecdh, hex.EncodeToString(ba))
+		})
+	}
+}
+
+func TestPrivateKeyErrors(t *testing.T) {
+	k := mustPrivateKey(t, receiverPrivkeyHex)
+	methods := []struct {
+		name string
+		call func(*ecies.PublicKey) ([]byte, error)
+	}{
+		{"Encapsulate", k.Encapsulate},
+		{"ECDH", k.ECDH},
+	}
+	pubkeys := []struct {
+		name    string
+		pubkey  *ecies.PublicKey
+		wantErr string
+	}{
+		{"nil public key", nil, "public key is empty"},
+		{"public key off the curve", offCurvePublicKey(t), "invalid public key"},
+	}
+
+	for _, m := range methods {
+		for _, p := range pubkeys {
+			t.Run(m.name+"/"+p.name, func(t *testing.T) {
+				out, err := m.call(p.pubkey)
+				require.EqualError(t, err, p.wantErr)
+				require.Nil(t, out)
+			})
 		}
-		ss1, err := privkey1.ECDH(privkey2.PublicKey)
-		if !assert.NoError(t, err) {
-			return
-		}
-		ss2, err := privkey2.ECDH(privkey1.PublicKey)
-		if !assert.NoError(t, err) {
-			return
-		}
-		assert.Equal(t, subtle.ConstantTimeCompare(ss1, ss2), 1)
 	}
 }

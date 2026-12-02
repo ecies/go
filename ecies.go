@@ -1,3 +1,6 @@
+// Package eciesgo implements the Elliptic Curve Integrated Encryption Scheme
+// (ECIES) on secp256k1. Its ciphertexts match the default configuration of
+// eciespy, eciesjs and eciesrs.
 package eciesgo
 
 import (
@@ -9,7 +12,10 @@ import (
 	"math/big"
 )
 
-// Encrypt encrypts a passed message with a receiver public key, returns ciphertext or encryption error
+// Encrypt encrypts msg to the receiver's public key. The ciphertext is the
+// ephemeral public key (65 bytes, uncompressed), the AES-256-GCM nonce
+// (16 bytes) and tag (16 bytes), then the encrypted message, which is as long
+// as msg.
 func Encrypt(pubkey *PublicKey, msg []byte) ([]byte, error) {
 	var ct bytes.Buffer
 
@@ -55,7 +61,10 @@ func Encrypt(pubkey *PublicKey, msg []byte) ([]byte, error) {
 	return ct.Bytes(), nil
 }
 
-// Decrypt decrypts a passed message with a receiver private key, returns plaintext or decryption error
+// Decrypt decrypts msg, a ciphertext in the format Encrypt returns, with the
+// receiver's private key. It returns an error if msg is too short, if its
+// ephemeral public key is not on the curve, or if the AES-256-GCM tag does not
+// match.
 func Decrypt(privkey *PrivateKey, msg []byte) ([]byte, error) {
 	// Message cannot be less than length of public key (65) + nonce (16) + tag (16)
 	if len(msg) <= (1 + 32 + 32 + 16 + 16) {

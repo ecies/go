@@ -2,45 +2,47 @@ name: Go
 
 on:
   push:
-    branches: [ master ]
+    branches: [master]
   pull_request:
-    branches: [ master ]
+    branches: [master]
+
+permissions:
+  contents: read
 
 jobs:
-
   build:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v2
+      - uses: actions/checkout@v7
 
-    - name: Set up Go
-      uses: actions/setup-go@v2
-      with:
-        go-version: 1.22
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
 
-    - name: Build w/ CGO
-      run: GOOS=linux go build
+      - name: Build w/ CGO
+        run: GOOS=linux go build
 
-    - name: Build w/o CGO
-      run: GOOS=linux CGO_ENABLED=0 go build
+      - name: Build w/o CGO
+        run: GOOS=linux CGO_ENABLED=0 go build
 
-    - name: WASM Build
-      run: GOOS=js GOARCH=wasm go build
+      - name: WASM Build
+        run: GOOS=js GOARCH=wasm go build
 
-    - name: Test decompression w/ CGO
-      run: go test -v -run TestPublicKeyDecompression -count 100
+      - name: Test decompression w/ CGO
+        run: go test -v -run TestPublicKeyDecompression -count 100
 
-    - name: Test decompression w/o CGO
-      run: CGO_ENABLED=0 go test -v -run TestPublicKeyDecompression -count 100
+      - name: Test decompression w/o CGO
+        run: CGO_ENABLED=0 go test -v -run TestPublicKeyDecompression -count 100
 
-    - name: Test w/ CGO
-      run: go test -v ./...
+      - name: Test w/ CGO
+        run: go test -v ./...
 
-    - name: Test w/o CGO
-      run: CGO_ENABLED=0 go test -v ./...
+      - name: Test w/o CGO
+        run: CGO_ENABLED=0 go test -v ./...
 
-    - name: Test race w/ CGO
-      run: go test -race -v ./...
+      - name: Test race w/ CGO
+        run: go test -race -v ./...
 
-    - name: Test race w/o CGO
-      run: go test -tags=ecies_test_race -race -v ./...
+      - name: Test race w/o CGO
+        run: go test -tags=ecies_test_race -race -v ./...
