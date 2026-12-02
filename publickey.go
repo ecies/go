@@ -140,19 +140,7 @@ func (k *PublicKey) Decapsulate(priv *PrivateKey) ([]byte, error) {
 		return nil, fmt.Errorf("invalid private key")
 	}
 
-	curve := getCurve()
-	var secret bytes.Buffer
-	secret.Write(k.Bytes(false))
-
-	sx, sy := curve.ScalarMult(k.X, k.Y, priv.D.Bytes())
-	secret.Write([]byte{0x04})
-
-	// Sometimes shared secret coordinates are less than 32 bytes; Big Endian
-	l := len(curve.Params().P.Bytes())
-	secret.Write(zeroPad(sx.Bytes(), l))
-	secret.Write(zeroPad(sy.Bytes(), l))
-
-	return kdf(secret.Bytes())
+	return sharedKey(k, sharedPoint(k, priv.D))
 }
 
 // validPublicKey reports whether k is a point on secp256k1 with coordinates

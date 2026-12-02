@@ -1,7 +1,6 @@
 package eciesgo
 
 import (
-	"bytes"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/subtle"
@@ -103,19 +102,7 @@ func (k *PrivateKey) Encapsulate(pub *PublicKey) ([]byte, error) {
 		return nil, fmt.Errorf("invalid private key")
 	}
 
-	curve := getCurve()
-	var secret bytes.Buffer
-	secret.Write(k.PublicKey.Bytes(false))
-
-	sx, sy := curve.ScalarMult(pub.X, pub.Y, k.D.Bytes())
-	secret.Write([]byte{0x04})
-
-	// Sometimes shared secret coordinates are less than 32 bytes; Big Endian
-	l := len(curve.Params().P.Bytes())
-	secret.Write(zeroPad(sx.Bytes(), l))
-	secret.Write(zeroPad(sy.Bytes(), l))
-
-	return kdf(secret.Bytes())
+	return sharedKey(k.PublicKey, sharedPoint(pub, k.D))
 }
 
 // ECDH derives shared secret;
@@ -135,24 +122,7 @@ func (k *PrivateKey) ECDH(pub *PublicKey) ([]byte, error) {
 		return nil, fmt.Errorf("invalid private key")
 	}
 
-	// Shared secret generation
-	curve := getCurve()
-	sx, sy := curve.ScalarMult(pub.X, pub.Y, k.D.Bytes())
-
-	var ss []byte
-	if sy.Bit(0) != 0 { // If odd
-		ss = append(ss, 0x03)
-	} else { // If even
-		ss = append(ss, 0x02)
-	}
-
-	// Sometimes shared secret is less than 32 bytes; Big Endian
-	l := len(curve.Params().P.Bytes())
-	for i := 0; i < l-len(sx.Bytes()); i++ {
-		ss = append(ss, 0x00)
-	}
-
-	return append(ss, sx.Bytes()...), nil
+	return sharedPoint(pub, k.D).Bytes(true), nil
 }
 
 // validScalar reports whether d is from 1 to n-1, where n is the order of

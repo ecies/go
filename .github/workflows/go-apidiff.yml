@@ -1,0 +1,48 @@
+name: go-apidiff
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  go-apidiff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # go-apidiff checks out the PR's base commit to compare with.
+          fetch-depth: 0
+          # go-apidiff needs no token: the base commit is already fetched.
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Check that go-apidiff can read this Go version's export data
+        # go-apidiff v0.8.3 is built with golang.org/x/tools v0.33.0, which
+        # reads export data up to version 2, as Go 1.26 writes it. Go 1.27
+        # writes version 5. go-apidiff ignores the resulting load errors,
+        # compares two empty packages and passes. When go.mod moves past Go
+        # 1.26, update go-apidiff below and the versions this step accepts.
+        run: |
+          case "$(go env GOVERSION)" in
+            go1.26 | go1.26.*) ;;
+            *)
+              echo "::error::go-apidiff v0.8.3 is checked only with Go 1.26, not $(go env GOVERSION); see the comment on this step"
+              exit 1
+              ;;
+          esac
+
+      - name: Compare the exported API with the base branch
+        uses: joelanford/go-apidiff@60c4206be8f84348ebda2a3e0c3ac9cb54b8f685 # v0.8.3
+        with:
+          # The action installs go-apidiff with `go install`, at "latest"
+          # unless a version is given. Keep this equal to the tag in the
+          # comment above: Dependabot rewrites the SHA and that comment, but
+          # not this input.
+          version: v0.8.3

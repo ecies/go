@@ -11,7 +11,20 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      # Without -short, two tests call https://demo.ecies.org/. Only the Ubuntu
+      # job runs them, so an outage there fails one check, not three.
+      TEST_SHORT: ${{ matrix.os != 'ubuntu-latest' }}
+    defaults:
+      run:
+        # The steps set environment variables with a VAR=value prefix, which
+        # PowerShell, the default shell on Windows, does not support.
+        shell: bash
     steps:
       - uses: actions/checkout@v7
 
@@ -21,10 +34,10 @@ jobs:
           go-version-file: go.mod
 
       - name: Build w/ CGO
-        run: GOOS=linux go build
+        run: go build
 
       - name: Build w/o CGO
-        run: GOOS=linux CGO_ENABLED=0 go build
+        run: CGO_ENABLED=0 go build
 
       - name: WASM Build
         run: GOOS=js GOARCH=wasm go build
@@ -36,13 +49,13 @@ jobs:
         run: CGO_ENABLED=0 go test -v -run TestPublicKeyDecompression -count 100
 
       - name: Test w/ CGO
-        run: go test -v ./...
+        run: go test -short=$TEST_SHORT -v ./...
 
       - name: Test w/o CGO
-        run: CGO_ENABLED=0 go test -v ./...
+        run: CGO_ENABLED=0 go test -short=$TEST_SHORT -v ./...
 
       - name: Test race w/ CGO
-        run: go test -race -v ./...
+        run: go test -short=$TEST_SHORT -race -v ./...
 
       - name: Test race w/o CGO
-        run: go test -tags=ecies_test_race -race -v ./...
+        run: go test -short=$TEST_SHORT -tags=ecies_test_race -race -v ./...
