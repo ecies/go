@@ -1,8 +1,8 @@
 # eciesgo
 
-![Go](https://github.com/ecies/go/actions/workflows/go.yml/badge.svg)
-[![GoDoc Widget](https://godoc.org/github.com/ecies/go?status.svg)](https://godoc.org/github.com/ecies/go)
-[![Go Report](https://goreportcard.com/badge/github.com/ecies/go)](https://goreportcard.com/report/github.com/ecies/go)
+[![Go](https://github.com/ecies/go/actions/workflows/go.yml/badge.svg)](https://github.com/ecies/go/actions/workflows/go.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/ecies/go/v2.svg)](https://pkg.go.dev/github.com/ecies/go/v2)
+[![golangci-lint](https://github.com/ecies/go/actions/workflows/golangci-lint.yml/badge.svg)](https://github.com/ecies/go/actions/workflows/golangci-lint.yml)
 
 Elliptic Curve Integrated Encryption Scheme for secp256k1, written in Go with **minimal** dependencies.
 
@@ -12,9 +12,11 @@ This is the Go version of [ecies/py](https://github.com/ecies/py) with a built-i
 
 `go get github.com/ecies/go/v2`
 
-Go 1.22 is required since 2.0.10.
+Go 1.26 or later is required, as set by the `go` line in `go.mod`. v2.0.11 requires Go 1.23, and v2.0.10 requires Go 1.22.
 
 > ⚠️ Please use version 2.0.3 and later. It's much faster and safer.
+
+With cgo enabled, the package uses go-ethereum's binding to libsecp256k1. With `CGO_ENABLED=0`, it uses decred's pure Go secp256k1.
 
 ## Quick Start
 
@@ -22,8 +24,9 @@ Go 1.22 is required since 2.0.10.
 package main
 
 import (
-	ecies "github.com/ecies/go/v2"
 	"log"
+
+	ecies "github.com/ecies/go/v2"
 )
 
 func main() {
@@ -46,6 +49,37 @@ func main() {
 	log.Printf("ciphertext decrypted: %s\n", string(plaintext))
 }
 ```
+
+## Ciphertext format
+
+`Encrypt` returns, and `Decrypt` accepts, these parts in order:
+
+| Part | Length |
+| --- | --- |
+| Ephemeral public key, uncompressed | 65 bytes |
+| AES-256-GCM nonce | 16 bytes |
+| AES-256-GCM tag | 16 bytes |
+| Encrypted message | Length of the message |
+
+The AES-256-GCM key is HKDF-SHA256, with no salt or info, of the ephemeral public key followed by the shared point, both uncompressed.
+
+This is the default configuration of [eciespy](https://github.com/ecies/py), [eciesjs](https://github.com/ecies/js) and [eciesrs](https://github.com/ecies/rs), so each of them decrypts this package's ciphertexts and the reverse. This package doesn't support their other options: compressed keys in the ciphertext or in the key derivation, a 12-byte nonce, XChaCha20-Poly1305, x25519 and ed25519.
+
+## Development
+
+```sh
+go test ./...                              # libsecp256k1 through cgo
+CGO_ENABLED=0 go test ./...                # pure Go secp256k1
+go test -short ./...                       # skips the tests that call https://demo.ecies.org/
+go test -tags=ecies_test_race -race ./...  # race detector with the pure Go secp256k1
+golangci-lint run                          # linters and formatters set in .golangci.yml
+```
+
+Tests in package `eciesgo_test` use only the exported interface. `internal_test.go` is the only test file that reaches unexported code.
+
+Expected values in `vectors_test.go` come from eciesjs and the ecies/py demo server, not from this package. `internal_test.go` checks the key derivation against HKDF vectors from eciesrs and RFC 5869.
+
+CI builds for Linux with and without cgo and for WebAssembly, then runs the tests with and without cgo, with and without the race detector. A separate workflow runs golangci-lint v2.15 with and without cgo. Both use the Go version in `go.mod`.
 
 ## Benchmarks
 With CGO:

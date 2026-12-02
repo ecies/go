@@ -1,0 +1,28 @@
+version: "2"
+
+linters:
+  enable:
+    - gocyclo
+    - misspell
+  settings:
+    gocyclo:
+      min-complexity: 15
+  exclusions:
+    rules:
+      # PublicKey embeds elliptic.Curve, so the exported interface depends on
+      # the deprecated crypto/elliptic methods. Dropping them breaks callers.
+      - linters: [staticcheck]
+        text: 'SA1019: .*(crypto/elliptic|secp256k1/v4\.S256)'
+      # PrivateKey embeds *PublicKey, which embeds elliptic.Curve. Selectors
+      # such as k.PublicKey.Decapsulate name the type whose method runs.
+      - linters: [staticcheck]
+        text: "QF1008:"
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/ecies/go
