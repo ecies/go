@@ -43,25 +43,26 @@ func TestNewPublicKeyFromBytesErrors(t *testing.T) {
 	const (
 		x = "98afe4f150642cd05cc9d2fa36458ce0a58567daeaf5fde7333ba9b403011140"
 		y = "a4e28911fcf83ab1f457a30b4959efc4b9306f514a4c3711a16a80e3b47eb58b"
-		// p is the secp256k1 field prime. p+1 reduces to 1, and the point
-		// with x = 1 has y = yOfX1.
-		p      = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f"
-		pPlus1 = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc30"
-		yOfX1  = "4218f20ae6c646b363db68605822fb14264ca8d2587fdd6fbc750d587e76a7ee"
 		// x³ + 7 has no square root mod p for x = 5, so no point has x = 5.
-		x5 = "0000000000000000000000000000000000000000000000000000000000000005"
+		x5  = "0000000000000000000000000000000000000000000000000000000000000005"
+		one = "0000000000000000000000000000000000000000000000000000000000000001"
 	)
 	tests := []struct {
 		name string
 		in   string
 	}{
+		// Empty input used to panic with index out of range.
+		{"empty", ""},
 		{"unknown prefix", "05" + x + y},
 		{"uncompressed, 64 bytes", "04" + x + y[:62]},
-		{"uncompressed, x not below p", "04" + pPlus1 + yOfX1},
-		{"uncompressed, y not below p", "04" + x + p},
+		// The on-curve check for uncompressed keys used to compare y with
+		// x² + 7, so it accepted points such as (1, 1).
+		{"uncompressed, not on the curve", "04" + one + one},
+		{"uncompressed, x not below p", "04" + fieldPrimePlus1 + yOfX1},
+		{"uncompressed, y not below p", "04" + x + fieldPrime},
 		// x = 1 has a point, so only the length makes this input invalid.
 		{"compressed, 32 bytes", "02" + strings.Repeat("00", 30) + "01"},
-		{"compressed, x not below p", "02" + pPlus1},
+		{"compressed, x not below p", "02" + fieldPrimePlus1},
 		{"compressed, no point with this x", "02" + x5},
 	}
 	for _, tt := range tests {
@@ -102,14 +103,18 @@ func TestPublicKey_Decapsulate(t *testing.T) {
 
 func TestPublicKey_DecapsulateErrors(t *testing.T) {
 	receiver := mustPrivateKey(t, receiverPrivkeyHex)
-	tests := []struct {
+	type test struct {
 		name    string
 		pubkey  *ecies.PublicKey
 		privkey *ecies.PrivateKey
 		wantErr string
-	}{
-		{"nil private key", receiver.PublicKey, nil, "private key is empty"},
-		{"public key off the curve", offCurvePublicKey(t), receiver, "invalid public key"},
+	}
+	tests := []test{{"nil private key", receiver.PublicKey, nil, "private key is empty"}}
+	for _, k := range invalidPublicKeys(t) {
+		tests = append(tests, test{k.name, k.pubkey, receiver, "invalid public key"})
+	}
+	for _, k := range invalidPrivateKeys(t) {
+		tests = append(tests, test{k.name, receiver.PublicKey, k.privkey, "invalid private key"})
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -9,13 +9,23 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"fmt"
-	"math/big"
+)
+
+// Byte lengths of keys and of the parts of a ciphertext.
+const (
+	privateKeyLength            = 32                     // big-endian, padded with leading zeros
+	coordinateLength            = 32                     // each of x and y, big-endian
+	compressedPublicKeyLength   = 1 + coordinateLength   // prefix 0x02 or 0x03, then x
+	uncompressedPublicKeyLength = 1 + 2*coordinateLength // prefix 0x04, then x and y
+	symmetricKeyLength          = 32                     // AES-256 key, derived by HKDF-SHA256
+	nonceLength                 = 16                     // AES-256-GCM nonce
+	tagLength                   = 16                     // AES-256-GCM authentication tag
 )
 
 // Encrypt encrypts msg to the receiver's public key. The ciphertext is the
 // ephemeral public key (65 bytes, uncompressed), the AES-256-GCM nonce
 // (16 bytes) and tag (16 bytes), then the encrypted message, which is as long
-// as msg.
+// as msg. It returns an error if pubkey is not a point on secp256k1.
 func Encrypt(pubkey *PublicKey, msg []byte) ([]byte, error) {
 	var ct bytes.Buffer
 
@@ -39,21 +49,21 @@ func Encrypt(pubkey *PublicKey, msg []byte) ([]byte, error) {
 		return nil, fmt.Errorf("cannot create new aes block: %w", err)
 	}
 
-	nonce := make([]byte, 16)
+	nonce := make([]byte, nonceLength)
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, fmt.Errorf("cannot read random bytes for nonce: %w", err)
 	}
 
 	ct.Write(nonce)
 
-	aesgcm, err := cipher.NewGCMWithNonceSize(block, 16)
+	aesgcm, err := cipher.NewGCMWithNonceSize(block, nonceLength)
 	if err != nil {
 		return nil, fmt.Errorf("cannot create aes gcm: %w", err)
 	}
 
 	ciphertext := aesgcm.Seal(nil, nonce, msg, nil)
 
-	tag := ciphertext[len(ciphertext)-aesgcm.NonceSize():]
+	tag := ciphertext[len(ciphertext)-tagLength:]
 	ct.Write(tag)
 	ciphertext = ciphertext[:len(ciphertext)-len(tag)]
 	ct.Write(ciphertext)
@@ -62,24 +72,22 @@ func Encrypt(pubkey *PublicKey, msg []byte) ([]byte, error) {
 }
 
 // Decrypt decrypts msg, a ciphertext in the format Encrypt returns, with the
-// receiver's private key. It returns an error if msg is too short, if its
-// ephemeral public key is not on the curve, or if the AES-256-GCM tag does not
-// match.
+// receiver's private key. It returns an error if privkey is nil or outside 1
+// to n-1, if msg is too short, if its ephemeral public key is not an
+// uncompressed point on secp256k1, or if the AES-256-GCM tag does not match.
 func Decrypt(privkey *PrivateKey, msg []byte) ([]byte, error) {
-	// Message cannot be less than length of public key (65) + nonce (16) + tag (16)
-	if len(msg) <= (1 + 32 + 32 + 16 + 16) {
+	if len(msg) < uncompressedPublicKeyLength+nonceLength+tagLength {
 		return nil, fmt.Errorf("invalid length of message")
 	}
 
 	// Ephemeral sender public key
-	ethPubkey := &PublicKey{
-		Curve: getCurve(),
-		X:     new(big.Int).SetBytes(msg[1:33]),
-		Y:     new(big.Int).SetBytes(msg[33:65]),
+	ethPubkey, err := NewPublicKeyFromBytes(msg[:uncompressedPublicKeyLength])
+	if err != nil {
+		return nil, err
 	}
 
 	// Shift message
-	msg = msg[65:]
+	msg = msg[uncompressedPublicKeyLength:]
 
 	// Derive shared secret
 	ss, err := ethPubkey.Decapsulate(privkey)
@@ -88,18 +96,18 @@ func Decrypt(privkey *PrivateKey, msg []byte) ([]byte, error) {
 	}
 
 	// AES decryption part
-	nonce := msg[:16]
-	tag := msg[16:32]
+	nonce := msg[:nonceLength]
+	tag := msg[nonceLength : nonceLength+tagLength]
 
 	// Create Golang-accepted ciphertext
-	ciphertext := bytes.Join([][]byte{msg[32:], tag}, nil)
+	ciphertext := bytes.Join([][]byte{msg[nonceLength+tagLength:], tag}, nil)
 
 	block, err := aes.NewCipher(ss)
 	if err != nil {
 		return nil, fmt.Errorf("cannot create new aes block: %w", err)
 	}
 
-	gcm, err := cipher.NewGCMWithNonceSize(block, 16)
+	gcm, err := cipher.NewGCMWithNonceSize(block, nonceLength)
 	if err != nil {
 		return nil, fmt.Errorf("cannot create gcm cipher: %w", err)
 	}

@@ -1,7 +1,9 @@
 package eciesgo_test
 
 import (
+	"crypto/elliptic"
 	"encoding/hex"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -34,17 +36,57 @@ func TestNewPrivateKey(t *testing.T) {
 	}
 }
 
-func TestNewPrivateKeyFromHexError(t *testing.T) {
-	k, err := ecies.NewPrivateKeyFromHex("zz")
-	require.EqualError(t, err, "cannot decode hex string: encoding/hex: invalid byte: U+007A 'z'")
-	require.Nil(t, k)
+// NewPrivateKeyFromHex used to accept 0 and keys of n or more, which eciesjs
+// and eciesrs reject.
+func TestNewPrivateKeyFromHexErrors(t *testing.T) {
+	const invalid = "invalid private key"
+	tests := []struct {
+		name    string
+		in      string
+		wantErr string
+	}{
+		{"not hex", "zz", "cannot decode hex string: encoding/hex: invalid byte: U+007A 'z'"},
+		{"empty", "", invalid},
+		{"zero", strings.Repeat("00", 32), invalid},
+		{"n", curveOrder, invalid},
+		{"n+1", curveOrder[:62] + "42", invalid},
+		{"largest 32-byte value", strings.Repeat("ff", 32), invalid},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			k, err := ecies.NewPrivateKeyFromHex(tt.in)
+			require.EqualError(t, err, tt.wantErr)
+			require.Nil(t, k)
+		})
+	}
 }
 
-func TestPrivateKey_Hex(t *testing.T) {
-	k := mustPrivateKey(t, receiverPrivkeyHex)
+// Hex used to drop leading zero bytes, so keys exported before the fix can be
+// shorter than 32 bytes. With cgo, a 33-byte input used to panic.
+func TestNewPrivateKeyFromHexOtherLengths(t *testing.T) {
+	receiver := mustPrivateKey(t, receiverPrivkeyHex)
+	leadingZero := keyVectors[2] // privkey 0x99, written as 32 bytes
 
-	require.Equal(t, receiverPrivkeyHex, k.Hex())
-	require.Equal(t, decodeHex(t, receiverPrivkeyHex), k.Bytes())
+	short := mustPrivateKey(t, leadingZero.privkey[2:])
+	require.Equal(t, leadingZero.compressed, short.PublicKey.Hex(true))
+	require.Equal(t, leadingZero.privkey, short.Hex())
+
+	long := mustPrivateKey(t, "00"+receiverPrivkeyHex)
+	require.True(t, long.Equals(receiver))
+	require.True(t, long.PublicKey.Equals(receiver.PublicKey))
+}
+
+// Bytes and Hex used to drop leading zero bytes, so 1 key in 256 came out
+// shorter than 32 bytes, which eciesjs and eciesrs reject.
+func TestPrivateKey_Hex(t *testing.T) {
+	for _, v := range keyVectors {
+		t.Run(v.name, func(t *testing.T) {
+			k := mustPrivateKey(t, v.privkey)
+
+			require.Equal(t, v.privkey, k.Hex())
+			require.Equal(t, decodeHex(t, v.privkey), k.Bytes())
+		})
+	}
 }
 
 func TestPrivateKey_Equals(t *testing.T) {
@@ -83,31 +125,92 @@ func TestPrivateKey_ECDH(t *testing.T) {
 	}
 }
 
+// Encapsulate, ECDH and Decapsulate compute on secp256k1, whatever the keys'
+// Curve field holds. They used to call the field's methods, so a nil Curve
+// panicked and a P-256 Curve rejected secp256k1 points.
+func TestSharedKeysIgnoreCurveField(t *testing.T) {
+	v := sharedKeyVectors[0]
+	a, b := mustPrivateKey(t, v.a), mustPrivateKey(t, v.b)
+	curves := []struct {
+		name  string
+		curve elliptic.Curve
+	}{
+		{"nil", nil},
+		{"P-256", elliptic.P256()},
+	}
+	for _, c := range curves {
+		t.Run(c.name, func(t *testing.T) {
+			aPub := &ecies.PublicKey{Curve: c.curve, X: a.X, Y: a.Y}
+			bPub := &ecies.PublicKey{Curve: c.curve, X: b.X, Y: b.Y}
+			aPriv := &ecies.PrivateKey{PublicKey: aPub, D: a.D}
+			bPriv := &ecies.PrivateKey{PublicKey: bPub, D: b.D}
+
+			encapsulated, err := aPriv.Encapsulate(bPub)
+			require.NoError(t, err)
+			require.Equal(t, v.encapsulated, hex.EncodeToString(encapsulated))
+
+			decapsulated, err := aPub.Decapsulate(bPriv)
+			require.NoError(t, err)
+			require.Equal(t, v.encapsulated, hex.EncodeToString(decapsulated))
+
+			ecdh, err := aPriv.ECDH(bPub)
+			require.NoError(t, err)
+			require.Equal(t, v.ecdh, hex.EncodeToString(ecdh))
+		})
+	}
+}
+
 func TestPrivateKeyErrors(t *testing.T) {
-	k := mustPrivateKey(t, receiverPrivkeyHex)
+	receiver := mustPrivateKey(t, receiverPrivkeyHex)
 	methods := []struct {
 		name string
-		call func(*ecies.PublicKey) ([]byte, error)
+		call func(*ecies.PrivateKey, *ecies.PublicKey) ([]byte, error)
 	}{
-		{"Encapsulate", k.Encapsulate},
-		{"ECDH", k.ECDH},
+		{"Encapsulate", (*ecies.PrivateKey).Encapsulate},
+		{"ECDH", (*ecies.PrivateKey).ECDH},
 	}
-	pubkeys := []struct {
+	type test struct {
 		name    string
+		privkey *ecies.PrivateKey
 		pubkey  *ecies.PublicKey
 		wantErr string
-	}{
-		{"nil public key", nil, "public key is empty"},
-		{"public key off the curve", offCurvePublicKey(t), "invalid public key"},
+	}
+	tests := []test{{"nil public key", receiver, nil, "public key is empty"}}
+	for _, k := range invalidPublicKeys(t) {
+		tests = append(tests, test{k.name, receiver, k.pubkey, "invalid public key"})
+	}
+	for _, k := range invalidPrivateKeys(t) {
+		tests = append(tests, test{k.name, k.privkey, receiver.PublicKey, "invalid private key"})
 	}
 
 	for _, m := range methods {
-		for _, p := range pubkeys {
-			t.Run(m.name+"/"+p.name, func(t *testing.T) {
-				out, err := m.call(p.pubkey)
-				require.EqualError(t, err, p.wantErr)
+		for _, tt := range tests {
+			t.Run(m.name+"/"+tt.name, func(t *testing.T) {
+				out, err := m.call(tt.privkey, tt.pubkey)
+				require.EqualError(t, err, tt.wantErr)
 				require.Nil(t, out)
 			})
 		}
+	}
+}
+
+// Encapsulate writes the sender's public key into the key derivation, so it
+// needs the public key in the private key. It used to panic without one.
+func TestPrivateKey_EncapsulateWithoutPublicKey(t *testing.T) {
+	receiver := mustPrivateKey(t, receiverPrivkeyHex)
+	tests := []struct {
+		name   string
+		pubkey *ecies.PublicKey
+	}{
+		{"nil", nil},
+		{"zero value", &ecies.PublicKey{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			k := &ecies.PrivateKey{PublicKey: tt.pubkey, D: receiver.D}
+			key, err := k.Encapsulate(receiver.PublicKey)
+			require.EqualError(t, err, "invalid private key")
+			require.Nil(t, key)
+		})
 	}
 }

@@ -30,9 +30,13 @@ func NewPublicKeyFromHex(s string) (*PublicKey, error) {
 func NewPublicKeyFromBytes(b []byte) (*PublicKey, error) {
 	curve := getCurve()
 
+	if len(b) == 0 {
+		return nil, fmt.Errorf("cannot parse public key")
+	}
+
 	switch b[0] {
 	case 0x02, 0x03:
-		if len(b) != 33 {
+		if len(b) != compressedPublicKeyLength {
 			return nil, fmt.Errorf("cannot parse public key")
 		}
 
@@ -73,27 +77,20 @@ func NewPublicKeyFromBytes(b []byte) (*PublicKey, error) {
 			Y:     &y,
 		}, nil
 	case 0x04:
-		if len(b) != 65 {
+		if len(b) != uncompressedPublicKeyLength {
 			return nil, fmt.Errorf("cannot parse public key")
 		}
 
-		x := new(big.Int).SetBytes(b[1:33])
-		y := new(big.Int).SetBytes(b[33:])
-
-		if x.Cmp(curve.Params().P) >= 0 || y.Cmp(curve.Params().P) >= 0 {
-			return nil, fmt.Errorf("cannot parse public key")
-		}
-
-		x3 := new(big.Int).Sqrt(x).Mul(x, x)
-		if t := new(big.Int).Sqrt(y).Sub(y, x3.Add(x3, curve.Params().B)); t.IsInt64() && t.Int64() == 0 {
-			return nil, fmt.Errorf("cannot parse public key")
-		}
-
-		return &PublicKey{
+		k := &PublicKey{
 			Curve: curve,
-			X:     x,
-			Y:     y,
-		}, nil
+			X:     new(big.Int).SetBytes(b[1 : 1+coordinateLength]),
+			Y:     new(big.Int).SetBytes(b[1+coordinateLength:]),
+		}
+		if !validPublicKey(k) {
+			return nil, fmt.Errorf("cannot parse public key")
+		}
+
+		return k, nil
 	default:
 		return nil, fmt.Errorf("cannot parse public key")
 	}
@@ -103,7 +100,7 @@ func NewPublicKeyFromBytes(b []byte) (*PublicKey, error) {
 // Could be optionally compressed by dropping Y part
 func (k *PublicKey) Bytes(compressed bool) []byte {
 	x := k.X.Bytes()
-	x = zeroPad(x, 32)
+	x = zeroPad(x, coordinateLength)
 
 	if compressed {
 		// If odd
@@ -116,7 +113,7 @@ func (k *PublicKey) Bytes(compressed bool) []byte {
 	}
 
 	y := k.Y.Bytes()
-	y = zeroPad(y, 32)
+	y = zeroPad(y, coordinateLength)
 
 	return bytes.Join([][]byte{{0x04}, x, y}, nil)
 }
@@ -127,9 +124,11 @@ func (k *PublicKey) Hex(compressed bool) string {
 }
 
 // Decapsulate decapsulates key by using Key Encapsulation Mechanism and returns symmetric key;
-// can be safely used as encryption key
+// can be safely used as encryption key.
+// It returns an error if k is not a point on secp256k1, or if priv is nil or
+// outside 1 to n-1.
 func (k *PublicKey) Decapsulate(priv *PrivateKey) ([]byte, error) {
-	if !k.Curve.IsOnCurve(k.X, k.Y) {
+	if !validPublicKey(k) {
 		return nil, fmt.Errorf("invalid public key")
 	}
 
@@ -137,18 +136,39 @@ func (k *PublicKey) Decapsulate(priv *PrivateKey) ([]byte, error) {
 		return nil, fmt.Errorf("private key is empty")
 	}
 
+	if !validScalar(priv.D) {
+		return nil, fmt.Errorf("invalid private key")
+	}
+
+	curve := getCurve()
 	var secret bytes.Buffer
 	secret.Write(k.Bytes(false))
 
-	sx, sy := priv.Curve.ScalarMult(k.X, k.Y, priv.D.Bytes())
+	sx, sy := curve.ScalarMult(k.X, k.Y, priv.D.Bytes())
 	secret.Write([]byte{0x04})
 
 	// Sometimes shared secret coordinates are less than 32 bytes; Big Endian
-	l := len(priv.Curve.Params().P.Bytes())
+	l := len(curve.Params().P.Bytes())
 	secret.Write(zeroPad(sx.Bytes(), l))
 	secret.Write(zeroPad(sy.Bytes(), l))
 
 	return kdf(secret.Bytes())
+}
+
+// validPublicKey reports whether k is a point on secp256k1 with coordinates
+// from 0 to p-1, where p is the field prime. It ignores k.Curve, since the
+// package supports only secp256k1.
+func validPublicKey(k *PublicKey) bool {
+	if k == nil || k.X == nil || k.Y == nil {
+		return false
+	}
+
+	return inField(k.X) && inField(k.Y) && getCurve().IsOnCurve(k.X, k.Y)
+}
+
+// inField reports whether v is from 0 to p-1, where p is the field prime.
+func inField(v *big.Int) bool {
+	return v.Sign() >= 0 && v.Cmp(getCurve().Params().P) < 0
 }
 
 // Equals compares two public keys with constant time (to resist timing attacks)

@@ -32,15 +32,53 @@ func mustPublicKey(t testing.TB, s string) *ecies.PublicKey {
 	return k
 }
 
-// offCurvePublicKey returns the point (1, 1), which is not on secp256k1.
-// PublicKey's fields are exported, so callers can build such a key without
-// going through a parser.
-func offCurvePublicKey(t testing.TB) *ecies.PublicKey {
+type namedPublicKey struct {
+	name   string
+	pubkey *ecies.PublicKey
+}
+
+// invalidPublicKeys returns public keys that are not points on secp256k1.
+// PublicKey's fields are exported, so callers can build them without a
+// parser.
+func invalidPublicKeys(t testing.TB) []namedPublicKey {
 	t.Helper()
-	return &ecies.PublicKey{
-		Curve: mustPrivateKey(t, receiverPrivkeyHex).Curve,
-		X:     big.NewInt(1),
-		Y:     big.NewInt(1),
+	curve := mustPrivateKey(t, receiverPrivkeyHex).Curve
+	one := big.NewInt(1)
+	pPlus1 := new(big.Int).SetBytes(decodeHex(t, fieldPrimePlus1))
+	y := new(big.Int).SetBytes(decodeHex(t, yOfX1))
+	return []namedPublicKey{
+		{"public key off the curve", &ecies.PublicKey{Curve: curve, X: one, Y: one}},
+		// This used to panic.
+		{"zero-value public key", &ecies.PublicKey{}},
+		// The on-curve check used to accept these. Without cgo it reduced x
+		// and y mod p, so they acted as (1, y) and (1, p-y). With cgo it
+		// rejected x = p+1, and the negative y acted as y.
+		{"public key with x = p+1", &ecies.PublicKey{Curve: curve, X: pPlus1, Y: y}},
+		{"public key with negative y", &ecies.PublicKey{Curve: curve, X: one, Y: new(big.Int).Neg(y)}},
+	}
+}
+
+type namedPrivateKey struct {
+	name    string
+	privkey *ecies.PrivateKey
+}
+
+// invalidPrivateKeys returns private keys outside 1 to n-1, the range
+// NewPrivateKeyFromHex accepts. NewPrivateKeyFromBytes does not check its
+// input, and PrivateKey's fields are exported, so callers can build them.
+// Each key has a valid public key, so only its D is invalid.
+func invalidPrivateKeys(t testing.TB) []namedPrivateKey {
+	t.Helper()
+	pub := mustPrivateKey(t, receiverPrivkeyHex).PublicKey
+	n := new(big.Int).SetBytes(decodeHex(t, curveOrder))
+	return []namedPrivateKey{
+		// With cgo these two used to panic. Without cgo they returned a key.
+		{"private key 0", &ecies.PrivateKey{PublicKey: pub, D: big.NewInt(0)}},
+		{"private key n", &ecies.PrivateKey{PublicKey: pub, D: n}},
+		// This used to act as private key 1.
+		{"private key -1", &ecies.PrivateKey{PublicKey: pub, D: big.NewInt(-1)}},
+		// This used to panic.
+		{"private key with nil D", &ecies.PrivateKey{PublicKey: pub}},
 	}
 }
 
@@ -48,5 +86,12 @@ func offCurvePublicKey(t testing.TB) *ecies.PublicKey {
 func flipBit(b []byte, i int) []byte {
 	c := bytes.Clone(b)
 	c[i] ^= 0x01
+	return c
+}
+
+// withByte returns a copy of b with b[i] set to v.
+func withByte(b []byte, i int, v byte) []byte {
+	c := bytes.Clone(b)
+	c[i] = v
 	return c
 }

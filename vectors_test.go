@@ -54,7 +54,32 @@ var keyVectors = []struct {
 		uncompressed: "04139ae46a1133f1f9d23f25efba0f6dd87bf7ddaf568a5fb9e0a3bfda73176237" +
 			"00995e555c8aabd263fd238833a12188b8a5ffbeb480ba0e3e6ec481a8991472",
 	},
+	{
+		name:       "smallest private key, 1",
+		privkey:    "0000000000000000000000000000000000000000000000000000000000000001",
+		compressed: "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+		uncompressed: "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798" +
+			"483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+	},
+	{
+		name:       "largest private key, n-1",
+		privkey:    "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364140",
+		compressed: "0379be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+		uncompressed: "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798" +
+			"b7c52588d95c3b9aa25b0403f1eef75702e84bb7597aabe663b82f6f04ef2777",
+	},
 }
+
+// curveOrder is n, the order of secp256k1. Valid private keys are 1 to n-1.
+const curveOrder = "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141"
+
+// fieldPrime is p, the secp256k1 field prime. Point coordinates are below p.
+// p+1 reduces to 1, and the point with x = 1 has y = yOfX1.
+const (
+	fieldPrime      = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f"
+	fieldPrimePlus1 = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc30"
+	yOfX1           = "4218f20ae6c646b363db68605822fb14264ca8d2587fdd6fbc750d587e76a7ee"
+)
 
 // sharedKeyVectors hold the shared keys of private keys a and b, computed by
 // eciesjs. encapsulated is a.encapsulate(b.publicKey): the key Encapsulate and
@@ -115,6 +140,14 @@ var ciphertextVectors = []struct {
 			"88089c0210494c8687c74c9e999a77a8894c6fd3c49097de28207f94b4f6173f" +
 			"6e6bb4f6f433b30e8eb7f067ecb7aab20cd08a1b42d6d66e7b20fa33422af42e" +
 			"282696ac",
+	},
+	{
+		name:      "eciesjs, empty message",
+		plaintext: "",
+		ciphertext: "04083e92a7be6c759cbd1c0003b5cabbc2c6b63b11eb39f040e8c0278b2038ee63" + // ephemeral public key
+			"13892c767a3795ebf54f4c103a2114fd88464201d61dd0a864d4d0d57e427706" +
+			"ed5b6e9c050f85d4df391a0b48c57b58" + // nonce
+			"9549b3b399ff92650e61b73eb3846169", // tag
 	},
 	{
 		name:      "ecies/py",

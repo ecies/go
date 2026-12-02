@@ -24,7 +24,8 @@ const benchmarkMessage = `{"code":0,"msg":"ok","data":{"pageNumber":1,"pageSize"
 func TestEncryptAndDecrypt(t *testing.T) {
 	receiver := mustPrivateKey(t, receiverPrivkeyHex)
 
-	for _, msg := range []string{"a", "helloworld🌍", strings.Repeat("a", 1000)} {
+	// Decrypt used to reject the ciphertext of an empty message as too short.
+	for _, msg := range []string{"", "a", "helloworld🌍", strings.Repeat("a", 1000)} {
 		ciphertext, err := ecies.Encrypt(receiver.PublicKey, []byte(msg))
 		require.NoError(t, err)
 		require.Len(t, ciphertext, ephemeralKeyLength+nonceLength+tagLength+len(msg))
@@ -69,20 +70,27 @@ func TestDecryptErrors(t *testing.T) {
 	tagStart := nonceStart + nonceLength
 	messageStart := tagStart + tagLength
 
-	tests := []struct {
+	type test struct {
 		name       string
 		privkey    *ecies.PrivateKey
 		ciphertext []byte
 		wantErr    string
-	}{
+	}
+	tests := []test{
 		{"empty", receiver, nil, "invalid length of message"},
 		{"shorter than key, nonce and tag", receiver, ciphertext[:messageStart-1], "invalid length of message"},
-		{"ephemeral key off the curve", receiver, flipBit(ciphertext, ephemeralKeyLength-1), "invalid public key"},
+		{"ephemeral key off the curve", receiver, flipBit(ciphertext, ephemeralKeyLength-1), "cannot parse public key"},
+		// Decrypt used to read x and y without checking the prefix byte.
+		{"ephemeral key with an unknown prefix", receiver, withByte(ciphertext, 0, 0x05), "cannot parse public key"},
+		{"ephemeral key with a compressed prefix", receiver, withByte(ciphertext, 0, 0x02), "cannot parse public key"},
 		{"tampered nonce", receiver, flipBit(ciphertext, nonceStart), authFailed},
 		{"tampered tag", receiver, flipBit(ciphertext, tagStart), authFailed},
 		{"tampered message", receiver, flipBit(ciphertext, messageStart), authFailed},
 		{"wrong private key", mustPrivateKey(t, keyVectors[0].privkey), ciphertext, authFailed},
 		{"nil private key", nil, ciphertext, "private key is empty"},
+	}
+	for _, k := range invalidPrivateKeys(t) {
+		tests = append(tests, test{k.name, k.privkey, ciphertext, "invalid private key"})
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -94,13 +102,14 @@ func TestDecryptErrors(t *testing.T) {
 }
 
 func TestEncryptErrors(t *testing.T) {
-	tests := []struct {
+	type test struct {
 		name    string
 		pubkey  *ecies.PublicKey
 		wantErr string
-	}{
-		{"nil public key", nil, "public key is empty"},
-		{"public key off the curve", offCurvePublicKey(t), "invalid public key"},
+	}
+	tests := []test{{"nil public key", nil, "public key is empty"}}
+	for _, k := range invalidPublicKeys(t) {
+		tests = append(tests, test{k.name, k.pubkey, "invalid public key"})
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
