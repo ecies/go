@@ -76,6 +76,47 @@ func TestNewPrivateKeyFromHexOtherLengths(t *testing.T) {
 	require.True(t, long.PublicKey.Equals(receiver.PublicKey))
 }
 
+// NewPrivateKeyFromBytes returns a key for any input, since it cannot return
+// an error. For a key outside 1 to n-1 the two curve backends compute
+// different public keys: with cgo X and Y are nil; without cgo they are (0, 0)
+// or the point of the key mod n. On both, every operation refuses the key.
+func TestNewPrivateKeyFromBytesInvalid(t *testing.T) {
+	const invalid = "invalid private key"
+	receiver := mustPrivateKey(t, receiverPrivkeyHex)
+	ciphertext := decodeHex(t, ciphertextVectors[0].ciphertext)
+	tests := []struct {
+		name string
+		in   []byte
+	}{
+		{"nil", nil},
+		{"zero", decodeHex(t, strings.Repeat("00", 32))},
+		{"n", decodeHex(t, curveOrder)},
+		{"n+1", decodeHex(t, curveOrder[:62]+"42")},
+		{"largest 32-byte value", decodeHex(t, strings.Repeat("ff", 32))},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			k := ecies.NewPrivateKeyFromBytes(tt.in)
+
+			key, err := k.Encapsulate(receiver.PublicKey)
+			require.EqualError(t, err, invalid, "Encapsulate")
+			require.Nil(t, key)
+
+			shared, err := k.ECDH(receiver.PublicKey)
+			require.EqualError(t, err, invalid, "ECDH")
+			require.Nil(t, shared)
+
+			key, err = receiver.PublicKey.Decapsulate(k)
+			require.EqualError(t, err, invalid, "Decapsulate")
+			require.Nil(t, key)
+
+			plaintext, err := ecies.Decrypt(k, ciphertext)
+			require.EqualError(t, err, invalid, "Decrypt")
+			require.Nil(t, plaintext)
+		})
+	}
+}
+
 // Bytes and Hex used to drop leading zero bytes, so 1 key in 256 came out
 // shorter than 32 bytes, which eciesjs and eciesrs reject.
 func TestPrivateKey_Hex(t *testing.T) {
