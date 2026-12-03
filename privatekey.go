@@ -51,13 +51,22 @@ func NewPrivateKeyFromHex(s string) (*PrivateKey, error) {
 	return NewPrivateKeyFromBytes(d.FillBytes(make([]byte, privateKeyLength))), nil
 }
 
-// NewPrivateKeyFromBytes decodes a big-endian private key and computes its
-// public key. Unlike NewPrivateKeyFromHex, it does not check that the key is
-// from 1 to n-1; Encapsulate, ECDH and Decapsulate return an error for a key
-// outside that range.
+// NewPrivateKeyFromBytes decodes a big-endian private key of any length and
+// computes its public key. Unlike NewPrivateKeyFromHex, it cannot return an
+// error, so it does not reject a key outside 1 to n-1. Such a key gets the
+// public key (0, 0). Encapsulate, ECDH, Decapsulate and Decrypt return an
+// error for such a key, and Encrypt for its public key.
 func NewPrivateKeyFromBytes(priv []byte) *PrivateKey {
 	curve := getCurve()
-	x, y := curve.ScalarBaseMult(priv)
+	d := new(big.Int).SetBytes(priv)
+
+	// crypto/elliptic uses (0, 0) for the point at infinity, and
+	// validPublicKey rejects it.
+	x, y := new(big.Int), new(big.Int)
+	if validScalar(d) {
+		// With cgo, ScalarBaseMult panics on more than 32 bytes.
+		x, y = curve.ScalarBaseMult(d.FillBytes(make([]byte, privateKeyLength)))
+	}
 
 	return &PrivateKey{
 		PublicKey: &PublicKey{
@@ -65,7 +74,7 @@ func NewPrivateKeyFromBytes(priv []byte) *PrivateKey {
 			X:     x,
 			Y:     y,
 		},
-		D: new(big.Int).SetBytes(priv),
+		D: d,
 	}
 }
 
@@ -86,8 +95,8 @@ func (k *PrivateKey) Hex() string {
 
 // Encapsulate encapsulates key by using Key Encapsulation Mechanism and returns symmetric key;
 // can be safely used as encryption key.
-// It returns an error if pub is not a point on secp256k1, or if k is outside
-// 1 to n-1 or has no valid public key.
+// It returns an error if pub is not a point on secp256k1, or if k is nil,
+// outside 1 to n-1 or has no valid public key.
 func (k *PrivateKey) Encapsulate(pub *PublicKey) ([]byte, error) {
 	if pub == nil {
 		return nil, fmt.Errorf("public key is empty")
@@ -95,6 +104,10 @@ func (k *PrivateKey) Encapsulate(pub *PublicKey) ([]byte, error) {
 
 	if !validPublicKey(pub) {
 		return nil, fmt.Errorf("invalid public key")
+	}
+
+	if k == nil {
+		return nil, fmt.Errorf("private key is empty")
 	}
 
 	// The sender's public key goes into the key derivation.
@@ -107,8 +120,8 @@ func (k *PrivateKey) Encapsulate(pub *PublicKey) ([]byte, error) {
 
 // ECDH derives shared secret;
 // Must not be used as encryption key, it increases chances to perform successful key restoration attack.
-// It returns an error if pub is not a point on secp256k1, or if k is outside
-// 1 to n-1.
+// It returns an error if pub is not a point on secp256k1, or if k is nil or
+// outside 1 to n-1.
 func (k *PrivateKey) ECDH(pub *PublicKey) ([]byte, error) {
 	if pub == nil {
 		return nil, fmt.Errorf("public key is empty")
@@ -116,6 +129,10 @@ func (k *PrivateKey) ECDH(pub *PublicKey) ([]byte, error) {
 
 	if !validPublicKey(pub) {
 		return nil, fmt.Errorf("invalid public key")
+	}
+
+	if k == nil {
+		return nil, fmt.Errorf("private key is empty")
 	}
 
 	if !validScalar(k.D) {

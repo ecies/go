@@ -76,10 +76,29 @@ func TestNewPrivateKeyFromHexOtherLengths(t *testing.T) {
 	require.True(t, long.PublicKey.Equals(receiver.PublicKey))
 }
 
+// With cgo, NewPrivateKeyFromBytes used to panic on more than 32 bytes, even
+// when the extra bytes were leading zeros. Without cgo it accepted them.
+func TestNewPrivateKeyFromBytesOtherLengths(t *testing.T) {
+	receiver := mustPrivateKey(t, receiverPrivkeyHex)
+	leadingZero := keyVectors[2] // privkey 0x99, written as 32 bytes
+
+	short := ecies.NewPrivateKeyFromBytes(decodeHex(t, leadingZero.privkey[2:]))
+	require.Equal(t, leadingZero.compressed, short.PublicKey.Hex(true))
+	require.Equal(t, leadingZero.privkey, short.Hex())
+
+	for _, zeros := range []int{1, 32} {
+		long := ecies.NewPrivateKeyFromBytes(decodeHex(t, strings.Repeat("00", zeros)+receiverPrivkeyHex))
+		require.True(t, long.Equals(receiver), "%d leading zero bytes", zeros)
+		require.True(t, long.PublicKey.Equals(receiver.PublicKey), "%d leading zero bytes", zeros)
+	}
+}
+
 // NewPrivateKeyFromBytes returns a key for any input, since it cannot return
-// an error. For a key outside 1 to n-1 the two curve backends compute
-// different public keys: with cgo X and Y are nil; without cgo they are (0, 0)
-// or the point of the key mod n. On both, every operation refuses the key.
+// an error. For a key outside 1 to n-1 the public key is (0, 0), and every
+// operation refuses both keys. The curve backends used to disagree on that
+// public key. With cgo X and Y were nil, so PublicKey.Bytes panicked, and
+// input longer than 32 bytes panicked. Without cgo it was the point of the
+// key mod n, so Encrypt to it succeeded unless the key was a multiple of n.
 func TestNewPrivateKeyFromBytesInvalid(t *testing.T) {
 	const invalid = "invalid private key"
 	receiver := mustPrivateKey(t, receiverPrivkeyHex)
@@ -89,14 +108,22 @@ func TestNewPrivateKeyFromBytesInvalid(t *testing.T) {
 		in   []byte
 	}{
 		{"nil", nil},
+		{"empty", []byte{}},
 		{"zero", decodeHex(t, strings.Repeat("00", 32))},
 		{"n", decodeHex(t, curveOrder)},
 		{"n+1", decodeHex(t, curveOrder[:62]+"42")},
 		{"largest 32-byte value", decodeHex(t, strings.Repeat("ff", 32))},
+		{"33 bytes, 2^256 or more", decodeHex(t, "01"+receiverPrivkeyHex)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			k := ecies.NewPrivateKeyFromBytes(tt.in)
+
+			require.Equal(t, "04"+strings.Repeat("00", 64), k.PublicKey.Hex(false), "public key")
+
+			encrypted, err := ecies.Encrypt(k.PublicKey, []byte("helloworld"))
+			require.EqualError(t, err, "invalid public key", "Encrypt")
+			require.Nil(t, encrypted)
 
 			key, err := k.Encapsulate(receiver.PublicKey)
 			require.EqualError(t, err, invalid, "Encapsulate")
@@ -216,7 +243,13 @@ func TestPrivateKeyErrors(t *testing.T) {
 		pubkey  *ecies.PublicKey
 		wantErr string
 	}
-	tests := []test{{"nil public key", receiver, nil, "public key is empty"}}
+	tests := []test{
+		{"nil public key", receiver, nil, "public key is empty"},
+		// A nil private key used to panic.
+		{"nil private key", nil, receiver.PublicKey, "private key is empty"},
+		{"nil private and public keys", nil, nil, "public key is empty"},
+		{"nil private key, invalid public key", nil, invalidPublicKeys(t)[0].pubkey, "invalid public key"},
+	}
 	for _, k := range invalidPublicKeys(t) {
 		tests = append(tests, test{k.name, receiver, k.pubkey, "invalid public key"})
 	}

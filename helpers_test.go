@@ -64,8 +64,8 @@ type namedPrivateKey struct {
 }
 
 // invalidPrivateKeys returns private keys outside 1 to n-1, the range
-// NewPrivateKeyFromHex accepts. NewPrivateKeyFromBytes does not check its
-// input, and PrivateKey's fields are exported, so callers can build them.
+// NewPrivateKeyFromHex accepts. NewPrivateKeyFromBytes does not reject them,
+// and PrivateKey's fields are exported, so callers can build them.
 // Each key has a valid public key, so only its D is invalid.
 func invalidPrivateKeys(t testing.TB) []namedPrivateKey {
 	t.Helper()
