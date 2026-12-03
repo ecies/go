@@ -3,6 +3,7 @@
 [![Go](https://github.com/ecies/go/actions/workflows/go.yml/badge.svg)](https://github.com/ecies/go/actions/workflows/go.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/ecies/go/v2.svg)](https://pkg.go.dev/github.com/ecies/go/v2)
 [![golangci-lint](https://github.com/ecies/go/actions/workflows/golangci-lint.yml/badge.svg)](https://github.com/ecies/go/actions/workflows/golangci-lint.yml)
+[![Codecov](https://img.shields.io/codecov/c/github/ecies/go.svg)](https://codecov.io/gh/ecies/go)
 
 Elliptic Curve Integrated Encryption Scheme for secp256k1, written in Go with **minimal** dependencies.
 
