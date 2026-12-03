@@ -49,10 +49,19 @@ jobs:
         run: CGO_ENABLED=0 go test -v -run TestPublicKeyDecompression -count 100
 
       - name: Test w/ CGO
-        run: go test -short=$TEST_SHORT -v ./...
+        run: go test -short=$TEST_SHORT -v -coverprofile=coverage-cgo.out ./...
 
       - name: Test w/o CGO
-        run: CGO_ENABLED=0 go test -short=$TEST_SHORT -v ./...
+        run: CGO_ENABLED=0 go test -short=$TEST_SHORT -v -coverprofile=coverage-nocgo.out ./...
+
+      # Each run builds one of the two curve backends, secp256k1_cgo.go or
+      # secp256k1_nocgo.go, so Codecov gets both profiles and merges them.
+      - uses: codecov/codecov-action@v7
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          files: coverage-cgo.out,coverage-nocgo.out
+          disable_search: true
+          token: ${{ secrets.CODECOV_TOKEN }}
 
       - name: Test race w/ CGO
         run: go test -short=$TEST_SHORT -race -v ./...
