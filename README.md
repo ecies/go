@@ -53,18 +53,31 @@ func main() {
 
 ## Ciphertext format
 
-`Encrypt` returns, and `Decrypt` accepts, these parts in order:
+`Encrypt` returns, and `Decrypt` accepts, these parts in order. `EncryptWithConfig` and `DecryptWithConfig` take a `Config`, which can select a 12-byte nonce:
 
 | Part | Length |
 | --- | --- |
 | Ephemeral public key, uncompressed | 65 bytes |
-| AES-256-GCM nonce | 16 bytes |
+| AES-256-GCM nonce | 16 bytes, or 12 with `Config{SymmetricNonceLength: 12}` |
 | AES-256-GCM tag | 16 bytes |
 | Encrypted message | Length of the message |
 
 The AES-256-GCM key is HKDF-SHA256, with no salt or info, of the ephemeral public key followed by the shared point, both uncompressed.
 
-This is the default configuration of [eciespy](https://github.com/ecies/py), [eciesjs](https://github.com/ecies/js) and [eciesrs](https://github.com/ecies/rs), so each of them decrypts this package's ciphertexts and the reverse. This package doesn't support their other options: compressed keys in the ciphertext or in the key derivation, a 12-byte nonce, XChaCha20-Poly1305, x25519 and ed25519.
+This is the default configuration of [eciespy](https://github.com/ecies/py), [eciesjs](https://github.com/ecies/js) and [eciesrs](https://github.com/ecies/rs), so each of them decrypts this package's ciphertexts and the reverse. The 12-byte nonce matches `symmetric_nonce_length = 12` in eciespy, `symmetricNonceLength = 12` in eciesjs and the `aes-short-nonce` feature of eciesrs. This package doesn't support their other options: compressed keys in the ciphertext or in the key derivation, XChaCha20-Poly1305, x25519 and ed25519.
+
+## Go's FIPS 140-3 mode
+
+With `GODEBUG=fips140=only`, Go refuses AES-GCM with a nonce the caller chooses, so `Encrypt` and `Decrypt` return an error. A 12-byte nonce works: Go allows `cipher.NewGCMWithRandomNonce`, which draws the nonce itself to encrypt and reads it from the ciphertext to decrypt.
+
+```go
+config := ecies.Config{SymmetricNonceLength: 12}
+ciphertext, err := ecies.EncryptWithConfig(k.PublicKey, []byte("THIS IS THE TEST"), config)
+// ...
+plaintext, err := ecies.DecryptWithConfig(k, ciphertext, config)
+```
+
+This doesn't make the package FIPS 140-3 compliant: the secp256k1 arithmetic runs in libsecp256k1 or decred's secp256k1, outside Go's FIPS 140-3 module.
 
 ## Development
 
