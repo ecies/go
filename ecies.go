@@ -1,8 +1,8 @@
 // Package eciesgo implements the Elliptic Curve Integrated Encryption Scheme
 // (ECIES) on secp256k1. Encrypt and Decrypt use the ciphertext format of the
 // default configuration of eciespy, eciesjs and eciesrs. EncryptWithConfig and
-// DecryptWithConfig take a Config, which can also select the 12-byte
-// AES-256-GCM nonce those libraries support.
+// DecryptWithConfig take a Config, which can also select options those
+// libraries support: compressed keys, and a 12-byte AES-256-GCM nonce.
 package eciesgo
 
 import (
@@ -32,11 +32,12 @@ func Encrypt(pubkey *PublicKey, msg []byte) ([]byte, error) {
 	return EncryptWithConfig(pubkey, msg, Config{})
 }
 
-// EncryptWithConfig encrypts msg to the receiver's public key in the format
-// config selects. The ciphertext is the ephemeral public key (65 bytes,
-// uncompressed), the AES-256-GCM nonce (16 or 12 bytes) and tag (16 bytes),
-// then the encrypted message, which is as long as msg. It returns an error if
-// config selects no format, or if pubkey is not a point on secp256k1.
+// EncryptWithConfig encrypts msg to the receiver's public key with the options
+// config selects. The ciphertext is the ephemeral public key (65 bytes
+// uncompressed, or 33 compressed), the AES-256-GCM nonce (16 or 12 bytes) and
+// tag (16 bytes), then the encrypted message, which is as long as msg. It
+// returns an error if config selects no format, or if pubkey is not a point on
+// secp256k1.
 func EncryptWithConfig(pubkey *PublicKey, msg []byte, config Config) ([]byte, error) {
 	nonceLength, err := config.nonceLength()
 	if err != nil {
@@ -48,7 +49,7 @@ func EncryptWithConfig(pubkey *PublicKey, msg []byte, config Config) ([]byte, er
 		return nil, err
 	}
 
-	key, err := ephemeral.Encapsulate(pubkey)
+	key, err := ephemeral.encapsulate(pubkey, config.IsHKDFKeyCompressed)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +59,7 @@ func EncryptWithConfig(pubkey *PublicKey, msg []byte, config Config) ([]byte, er
 		return nil, err
 	}
 
-	return bytes.Join([][]byte{ephemeral.PublicKey.Bytes(false), sealed}, nil), nil
+	return bytes.Join([][]byte{ephemeral.PublicKey.Bytes(config.IsEphemeralKeyCompressed), sealed}, nil), nil
 }
 
 // Decrypt decrypts msg, a ciphertext in the format Encrypt returns, with the
@@ -72,27 +73,32 @@ func Decrypt(privkey *PrivateKey, msg []byte) ([]byte, error) {
 }
 
 // DecryptWithConfig decrypts msg, a ciphertext in the format EncryptWithConfig
-// returns for config, with the receiver's private key. It returns the errors
-// Decrypt returns, and an error if config selects no format.
+// returns for config, with the receiver's private key. It returns an error if
+// config selects no format, and the errors Decrypt returns, except that the
+// ephemeral public key must be compressed when config selects a compressed
+// one.
 func DecryptWithConfig(privkey *PrivateKey, msg []byte, config Config) ([]byte, error) {
 	nonceLength, err := config.nonceLength()
 	if err != nil {
 		return nil, err
 	}
 
-	if len(msg) < uncompressedPublicKeyLength+nonceLength+tagLength {
+	keyLength := config.ephemeralKeyLength()
+	if len(msg) < keyLength+nonceLength+tagLength {
 		return nil, fmt.Errorf("invalid length of message")
 	}
 
-	ephemeral, err := NewPublicKeyFromBytes(msg[:uncompressedPublicKeyLength])
+	// NewPublicKeyFromBytes parses 65 bytes only as an uncompressed key, and
+	// 33 only as a compressed one.
+	ephemeral, err := NewPublicKeyFromBytes(msg[:keyLength])
 	if err != nil {
 		return nil, err
 	}
 
-	key, err := ephemeral.Decapsulate(privkey)
+	key, err := ephemeral.decapsulate(privkey, config.IsHKDFKeyCompressed)
 	if err != nil {
 		return nil, err
 	}
 
-	return symDecrypt(key, msg[uncompressedPublicKeyLength:], nonceLength)
+	return symDecrypt(key, msg[keyLength:], nonceLength)
 }

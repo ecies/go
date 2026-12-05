@@ -128,6 +128,12 @@ func (k *PublicKey) Hex(compressed bool) string {
 // It returns an error if k is not a point on secp256k1, or if priv is nil or
 // outside 1 to n-1.
 func (k *PublicKey) Decapsulate(priv *PrivateKey) ([]byte, error) {
+	return k.decapsulate(priv, false)
+}
+
+// decapsulate is Decapsulate, with both points of the key derivation
+// compressed if compressed is true.
+func (k *PublicKey) decapsulate(priv *PrivateKey, compressed bool) ([]byte, error) {
 	if !validPublicKey(k) {
 		return nil, fmt.Errorf("invalid public key")
 	}
@@ -140,7 +146,7 @@ func (k *PublicKey) Decapsulate(priv *PrivateKey) ([]byte, error) {
 		return nil, fmt.Errorf("invalid private key")
 	}
 
-	return sharedKey(k, sharedPoint(k, priv.D))
+	return sharedKey(k, sharedPoint(k, priv.D), compressed)
 }
 
 // validPublicKey reports whether k is a point on secp256k1 with coordinates

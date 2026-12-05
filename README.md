@@ -53,18 +53,26 @@ func main() {
 
 ## Ciphertext format
 
-`Encrypt` returns, and `Decrypt` accepts, these parts in order. `EncryptWithConfig` and `DecryptWithConfig` take a `Config`, which can select a 12-byte nonce:
+`Encrypt` returns, and `Decrypt` accepts, these parts in order. `EncryptWithConfig` and `DecryptWithConfig` take a `Config`, which can select a compressed ephemeral public key and a 12-byte nonce:
 
 | Part | Length |
 | --- | --- |
-| Ephemeral public key, uncompressed | 65 bytes |
+| Ephemeral public key | 65 bytes, uncompressed, or 33 compressed with `Config{IsEphemeralKeyCompressed: true}` |
 | AES-256-GCM nonce | 16 bytes, or 12 with `Config{SymmetricNonceLength: 12}` |
 | AES-256-GCM tag | 16 bytes |
 | Encrypted message | Length of the message |
 
-The AES-256-GCM key is HKDF-SHA256, with no salt or info, of the ephemeral public key followed by the shared point, both uncompressed.
+The AES-256-GCM key is HKDF-SHA256, with no salt or info, of the ephemeral public key followed by the shared point, both uncompressed, or both compressed with `Config{IsHKDFKeyCompressed: true}`.
 
-This is the default configuration of [eciespy](https://github.com/ecies/py), [eciesjs](https://github.com/ecies/js) and [eciesrs](https://github.com/ecies/rs), so each of them decrypts this package's ciphertexts and the reverse. The 12-byte nonce matches `symmetric_nonce_length = 12` in eciespy, `symmetricNonceLength = 12` in eciesjs and the `aes-short-nonce` feature of eciesrs. This package doesn't support their other options: compressed keys in the ciphertext or in the key derivation, XChaCha20-Poly1305, x25519 and ed25519.
+This is the default configuration of [eciespy](https://github.com/ecies/py), [eciesjs](https://github.com/ecies/js) and [eciesrs](https://github.com/ecies/rs), so each of them decrypts this package's ciphertexts and the reverse. Their options match these `Config` fields:
+
+| `Config` field | eciespy and eciesrs | eciesjs |
+| --- | --- | --- |
+| `IsEphemeralKeyCompressed` | `is_ephemeral_key_compressed` | `isEphemeralKeyCompressed` |
+| `IsHKDFKeyCompressed` | `is_hkdf_key_compressed` | `isHkdfKeyCompressed` |
+| `SymmetricNonceLength` | eciespy `symmetric_nonce_length`; for 12, the eciesrs feature `aes-short-nonce` | `symmetricNonceLength` |
+
+This package doesn't support their other options: XChaCha20-Poly1305, x25519 and ed25519.
 
 ## Go's FIPS 140-3 mode
 

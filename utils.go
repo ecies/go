@@ -19,10 +19,10 @@ func sharedPoint(pub *PublicKey, d *big.Int) *PublicKey {
 }
 
 // sharedKey derives the AES-256 key from the sender's public key and the
-// shared point, both uncompressed, as eciespy, eciesjs and eciesrs do by
-// default.
-func sharedKey(sender, shared *PublicKey) ([]byte, error) {
-	return kdf(bytes.Join([][]byte{sender.Bytes(false), shared.Bytes(false)}, nil))
+// shared point, both compressed if compressed is true and both uncompressed
+// otherwise, as eciespy, eciesjs and eciesrs do.
+func sharedKey(sender, shared *PublicKey, compressed bool) ([]byte, error) {
+	return kdf(bytes.Join([][]byte{sender.Bytes(compressed), shared.Bytes(compressed)}, nil))
 }
 
 func kdf(secret []byte) (key []byte, err error) {
