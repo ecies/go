@@ -14,26 +14,46 @@ import (
 // Config{SymmetricNonceLength: 12}.
 const shortNonceLength = 12
 
-var shortNonce = ecies.Config{SymmetricNonceLength: shortNonceLength}
+// compressedKeyLength is the length of the ephemeral public key of
+// Config{IsEphemeralKeyCompressed: true}.
+const compressedKeyLength = 33
+
+var (
+	shortNonce             = ecies.Config{SymmetricNonceLength: shortNonceLength}
+	ephemeralKeyCompressed = ecies.Config{IsEphemeralKeyCompressed: true}
+	hkdfKeyCompressed      = ecies.Config{IsHKDFKeyCompressed: true}
+)
 
 func TestEncryptWithConfigAndDecryptWithConfig(t *testing.T) {
 	receiver := mustPrivateKey(t, receiverPrivkeyHex)
+	// The first byte of an uncompressed public key is 0x04, and of a
+	// compressed one 0x02 or 0x03.
+	prefixes := map[int][]byte{ephemeralKeyLength: {0x04}, compressedKeyLength: {0x02, 0x03}}
 	configs := []struct {
-		name        string
-		config      ecies.Config
-		nonceLength int
+		name               string
+		config             ecies.Config
+		ephemeralKeyLength int
+		nonceLength        int
 	}{
-		{"zero Config", ecies.Config{}, nonceLength},
-		{"16-byte nonce", ecies.Config{SymmetricNonceLength: 16}, nonceLength},
-		{"12-byte nonce", shortNonce, shortNonceLength},
+		{"zero Config", ecies.Config{}, ephemeralKeyLength, nonceLength},
+		{"16-byte nonce", ecies.Config{SymmetricNonceLength: 16}, ephemeralKeyLength, nonceLength},
+		{"12-byte nonce", shortNonce, ephemeralKeyLength, shortNonceLength},
+		{"ephemeral key compressed", ephemeralKeyCompressed, compressedKeyLength, nonceLength},
+		{"HKDF key compressed", hkdfKeyCompressed, ephemeralKeyLength, nonceLength},
+		{
+			"both compressed, 12-byte nonce",
+			ecies.Config{IsEphemeralKeyCompressed: true, IsHKDFKeyCompressed: true, SymmetricNonceLength: shortNonceLength},
+			compressedKeyLength,
+			shortNonceLength,
+		},
 	}
 	for _, c := range configs {
 		for _, msg := range []string{"", "helloworld🌍", strings.Repeat("a", 1000)} {
 			t.Run(fmt.Sprintf("%s/%d bytes", c.name, len(msg)), func(t *testing.T) {
 				ciphertext, err := ecies.EncryptWithConfig(receiver.PublicKey, []byte(msg), c.config)
 				require.NoError(t, err)
-				require.Len(t, ciphertext, ephemeralKeyLength+c.nonceLength+tagLength+len(msg))
-				require.Equal(t, byte(0x04), ciphertext[0], "the ephemeral public key is uncompressed")
+				require.Len(t, ciphertext, c.ephemeralKeyLength+c.nonceLength+tagLength+len(msg))
+				require.Contains(t, prefixes[c.ephemeralKeyLength], ciphertext[0], "prefix of the ephemeral public key")
 
 				plaintext, err := ecies.DecryptWithConfig(receiver, ciphertext, c.config)
 				require.NoError(t, err)
@@ -43,8 +63,10 @@ func TestEncryptWithConfigAndDecryptWithConfig(t *testing.T) {
 	}
 }
 
-// The zero Config and a 16-byte nonce give the format of Encrypt and Decrypt.
-// A 12-byte nonce gives another format, which Decrypt cannot read.
+// The zero Config and a 16-byte nonce select the options of Encrypt and
+// Decrypt. Each other option changes the format or the key derivation: Decrypt
+// cannot read its ciphertexts, and DecryptWithConfig with that option cannot
+// read those of Encrypt.
 func TestConfigFormats(t *testing.T) {
 	receiver := mustPrivateKey(t, receiverPrivkeyHex)
 	msg := []byte("helloworld")
@@ -63,11 +85,31 @@ func TestConfigFormats(t *testing.T) {
 		require.Equal(t, msg, plaintext)
 	}
 
-	ciphertext, err := ecies.EncryptWithConfig(receiver.PublicKey, msg, shortNonce)
-	require.NoError(t, err)
-	plaintext, err := ecies.Decrypt(receiver, ciphertext)
-	require.EqualError(t, err, authFailed)
-	require.Nil(t, plaintext)
+	// The message is long enough that a 33-byte ephemeral key, read as 65
+	// bytes, still leaves room for the nonce and the tag.
+	long := []byte(strings.Repeat("a", 100))
+	others := []struct {
+		name    string
+		config  ecies.Config
+		wantErr string
+	}{
+		{"12-byte nonce", shortNonce, authFailed},
+		{"HKDF key compressed", hkdfKeyCompressed, authFailed},
+		{"ephemeral key compressed", ephemeralKeyCompressed, "cannot parse public key"},
+	}
+	for _, o := range others {
+		ciphertext, err := ecies.EncryptWithConfig(receiver.PublicKey, long, o.config)
+		require.NoError(t, err)
+		plaintext, err := ecies.Decrypt(receiver, ciphertext)
+		require.EqualError(t, err, o.wantErr, "Decrypt, %s", o.name)
+		require.Nil(t, plaintext)
+
+		ciphertext, err = ecies.Encrypt(receiver.PublicKey, long)
+		require.NoError(t, err)
+		plaintext, err = ecies.DecryptWithConfig(receiver, ciphertext, o.config)
+		require.EqualError(t, err, o.wantErr, "DecryptWithConfig, %s", o.name)
+		require.Nil(t, plaintext)
+	}
 }
 
 func TestDecryptWithConfigKnownCiphertexts(t *testing.T) {
@@ -87,6 +129,13 @@ func TestDecryptWithConfigKnownCiphertexts(t *testing.T) {
 			require.Equal(t, v.plaintext, string(plaintext))
 		})
 	}
+	for _, v := range compressedKeyCiphertextVectors {
+		t.Run(v.name, func(t *testing.T) {
+			plaintext, err := ecies.DecryptWithConfig(receiver, decodeHex(t, v.ciphertext), v.config)
+			require.NoError(t, err)
+			require.Equal(t, v.plaintext, string(plaintext))
+		})
+	}
 }
 
 func TestDecryptWithConfigErrors(t *testing.T) {
@@ -96,19 +145,29 @@ func TestDecryptWithConfigErrors(t *testing.T) {
 	tagStart := nonceStart + shortNonceLength
 	messageStart := tagStart + tagLength
 
+	// The ciphertext of an empty message, with a compressed ephemeral key.
+	compressed := decodeHex(t, compressedKeyCiphertextVectors[1].ciphertext)
+
 	tests := []struct {
 		name       string
+		config     ecies.Config
 		ciphertext []byte
 		wantErr    string
 	}{
-		{"shorter than key, nonce and tag", ciphertext[:messageStart-1], "invalid length of message"},
-		{"tampered nonce", flipBit(ciphertext, nonceStart), authFailed},
-		{"tampered tag", flipBit(ciphertext, tagStart), authFailed},
-		{"tampered message", flipBit(ciphertext, messageStart), authFailed},
+		{"shorter than key, nonce and tag", shortNonce, ciphertext[:messageStart-1], "invalid length of message"},
+		{"tampered nonce", shortNonce, flipBit(ciphertext, nonceStart), authFailed},
+		{"tampered tag", shortNonce, flipBit(ciphertext, tagStart), authFailed},
+		{"tampered message", shortNonce, flipBit(ciphertext, messageStart), authFailed},
+		{
+			"shorter than compressed key, nonce and tag",
+			ephemeralKeyCompressed,
+			compressed[:compressedKeyLength+nonceLength+tagLength-1],
+			"invalid length of message",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			plaintext, err := ecies.DecryptWithConfig(receiver, tt.ciphertext, shortNonce)
+			plaintext, err := ecies.DecryptWithConfig(receiver, tt.ciphertext, tt.config)
 			require.EqualError(t, err, tt.wantErr)
 			require.Nil(t, plaintext)
 		})

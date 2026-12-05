@@ -1,6 +1,10 @@
 package eciesgo_test
 
-import "strings"
+import (
+	"strings"
+
+	ecies "github.com/ecies/go/v2"
+)
 
 // The expected values in this file come from implementations other than this
 // package, so a failing test means this package disagrees with them:
@@ -11,7 +15,7 @@ import "strings"
 // Both use the default configuration: secp256k1, an uncompressed ephemeral
 // public key, HKDF-SHA256 over uncompressed points, and AES-256-GCM with a
 // 16-byte nonce. shortNonceCiphertextVectors differ only in their 12-byte
-// nonce.
+// nonce, and compressedKeyCiphertextVectors in the options each one names.
 
 // The ciphertext vectors are encrypted to this key pair.
 const (
@@ -184,5 +188,86 @@ var shortNonceCiphertextVectors = []struct {
 			"44fdb2896a75de1a8d68e5b9bf6c83da5e9eaee99e4e985fd4a775ed3b3f799e" +
 			"38f11670b17bf19e9332a8b7" + // nonce
 			"53a4aac7989f8ee82adbcd8bd0d93cf4", // tag
+	},
+}
+
+// compressedKeyCiphertextVectors are encrypted to receiverPubkeyHex by eciesjs
+// 0.5.2, with the Config options isEphemeralKeyCompressed, isHkdfKeyCompressed
+// and symmetricNonceLength set as config shows.
+var compressedKeyCiphertextVectors = []struct {
+	name       string
+	config     ecies.Config
+	plaintext  string
+	ciphertext string
+}{
+	{
+		name:      "eciesjs, ephemeral key compressed",
+		config:    ecies.Config{IsEphemeralKeyCompressed: true},
+		plaintext: "helloworld",
+		ciphertext: "036d866bf41465f86b6e4d034341f3caf904ce7bb8019ce93c50715eaabeb3fcd5" + // ephemeral public key
+			"fbe24259a2c07f37f75037c5c4bb8a39" + // nonce
+			"25221341f0c3e018a5d54f97e328671e" + // tag
+			"39880d790d0618ee0665", // encrypted message
+	},
+	{
+		name:      "eciesjs, ephemeral key compressed, empty message",
+		config:    ecies.Config{IsEphemeralKeyCompressed: true},
+		plaintext: "",
+		ciphertext: "037089fbc2c34e4fb0a6226a16eb55ced4fd01e3ed949a34401344a6bcefc6172f" + // ephemeral public key
+			"7c1c9ae0a1edeb4afa0a1cdd083b21b1" + // nonce
+			"f4d54124f602a8a3062e528bc28ef4d4", // tag
+	},
+	{
+		name:      "eciesjs, HKDF key compressed",
+		config:    ecies.Config{IsHKDFKeyCompressed: true},
+		plaintext: "helloworld",
+		ciphertext: "04e6f79d5f3c2786a7e2b8260e0d920d1648d833d60a4661c1fd5b8734b95ad5c2" + // ephemeral public key
+			"c9e3b93bd021074aec2da809813ee18742c3224d5c2bbbc5a8e444f7456948f1" +
+			"82180a5dff6bdfacbb15a683938e0c64" + // nonce
+			"b98c9818bd8077df5bef7b580e4ce90a" + // tag
+			"7e22547f55a6598fe29e", // encrypted message
+	},
+	{
+		name:      "eciesjs, HKDF key compressed, empty message",
+		config:    ecies.Config{IsHKDFKeyCompressed: true},
+		plaintext: "",
+		ciphertext: "04f7d4e237ec5d47780ca5425ae6433b4b82b84a5b483a059cc9f44851d4f373b3" + // ephemeral public key
+			"e5dd93b678e516c531fbb6a91fa3637f96631693c4ae30ae6ada861dfa02759a" +
+			"2bcd90c087b5d4b7ba8d9aa741c2d501" + // nonce
+			"1657ef58dcd574c1efd8b6a8af6cb4d7", // tag
+	},
+	{
+		name:      "eciesjs, both compressed",
+		config:    ecies.Config{IsEphemeralKeyCompressed: true, IsHKDFKeyCompressed: true},
+		plaintext: "helloworld",
+		ciphertext: "03021db2dbc694b8f553025f8d335ae3f05ec061d4091c45d827e93895a84553aa" + // ephemeral public key
+			"e9331d12bd422eadd74d1004c6239a82" + // nonce
+			"2d7483ae40ee011c3d4ed48dd6515553" + // tag
+			"8d3edb36d771b5b28ff7", // encrypted message
+	},
+	{
+		name:      "eciesjs, both compressed, empty message",
+		config:    ecies.Config{IsEphemeralKeyCompressed: true, IsHKDFKeyCompressed: true},
+		plaintext: "",
+		ciphertext: "026a324dda742bd82f630d6622cca0255244f8b6a8175ddb9ecf5e195224b91f18" + // ephemeral public key
+			"53868227c462ca30ac800bf11d1f0497" + // nonce
+			"1cbaf4558b03fe1ac7d6262b5460eb03", // tag
+	},
+	{
+		name:      "eciesjs, both compressed, 12-byte nonce",
+		config:    ecies.Config{IsEphemeralKeyCompressed: true, IsHKDFKeyCompressed: true, SymmetricNonceLength: 12},
+		plaintext: "helloworld",
+		ciphertext: "020180a7d1d6f20f675bb65bd83380413ec1e22c3f824060e78a451d2269237d8c" + // ephemeral public key
+			"2c8af9339576fa27de0fc08c" + // nonce
+			"9d504d54ab412d21abd7d2dd35fa45a8" + // tag
+			"bd74b84f617fe0ff1735", // encrypted message
+	},
+	{
+		name:      "eciesjs, both compressed, 12-byte nonce, empty message",
+		config:    ecies.Config{IsEphemeralKeyCompressed: true, IsHKDFKeyCompressed: true, SymmetricNonceLength: 12},
+		plaintext: "",
+		ciphertext: "03193dd679860c1a56aad53af913ff822625439a20e68a262d481c6b5439b007a4" + // ephemeral public key
+			"977a9d61f20d7ed65f439c74" + // nonce
+			"1dabf7787af6740370d6a6c2b83d7ab6", // tag
 	},
 }

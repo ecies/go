@@ -3,6 +3,7 @@
 ## 2.1.0
 
 - Add `Config`, `EncryptWithConfig` and `DecryptWithConfig`. `Config{SymmetricNonceLength: 12}` selects a 12-byte AES-256-GCM nonce, the format of `symmetric_nonce_length = 12` in eciespy, of `symmetricNonceLength = 12` in eciesjs and of the `aes-short-nonce` feature in eciesrs. With it, encryption and decryption work under `GODEBUG=fips140=only`, where `Encrypt` and `Decrypt` return an error. The zero `Config` selects the format of `Encrypt` and `Decrypt`, which are unchanged.
+- Add the `Config` fields `IsEphemeralKeyCompressed`, which puts a 33-byte compressed ephemeral public key in the ciphertext, and `IsHKDFKeyCompressed`, which derives the key from compressed points. They match `is_ephemeral_key_compressed` and `is_hkdf_key_compressed` in eciespy and eciesrs, and `isEphemeralKeyCompressed` and `isHkdfKeyCompressed` in eciesjs.
 
 ## 2.0.12
 

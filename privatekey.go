@@ -98,6 +98,12 @@ func (k *PrivateKey) Hex() string {
 // It returns an error if pub is not a point on secp256k1, or if k is nil,
 // outside 1 to n-1 or has no valid public key.
 func (k *PrivateKey) Encapsulate(pub *PublicKey) ([]byte, error) {
+	return k.encapsulate(pub, false)
+}
+
+// encapsulate is Encapsulate, with both points of the key derivation
+// compressed if compressed is true.
+func (k *PrivateKey) encapsulate(pub *PublicKey, compressed bool) ([]byte, error) {
 	if pub == nil {
 		return nil, fmt.Errorf("public key is empty")
 	}
@@ -115,7 +121,7 @@ func (k *PrivateKey) Encapsulate(pub *PublicKey) ([]byte, error) {
 		return nil, fmt.Errorf("invalid private key")
 	}
 
-	return sharedKey(k.PublicKey, sharedPoint(pub, k.D))
+	return sharedKey(k.PublicKey, sharedPoint(pub, k.D), compressed)
 }
 
 // ECDH derives shared secret;
