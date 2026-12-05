@@ -13,8 +13,9 @@ import (
 )
 
 // fips140Only is the GODEBUG setting for strict FIPS 140-3 enforcement. Go then
-// refuses AES-GCM with a nonce the caller chooses, which the ciphertext layout
-// needs, so Encrypt and Decrypt return an error.
+// refuses AES-GCM with a nonce the caller chooses, which the default ciphertext
+// layout needs, so Encrypt and Decrypt return an error. With a 12-byte nonce,
+// EncryptWithConfig and DecryptWithConfig still work.
 const fips140Only = "fips140=only"
 
 func TestFIPS140OnlyMode(t *testing.T) {
@@ -35,6 +36,21 @@ func TestFIPS140OnlyMode(t *testing.T) {
 		plaintext, err := ecies.Decrypt(receiver, decodeHex(t, ciphertextVectors[0].ciphertext))
 		require.Nil(t, plaintext)
 		requireGCMRefusal(t, err, "cannot create gcm cipher: ")
+	})
+
+	t.Run("EncryptWithConfig, 12-byte nonce", func(t *testing.T) {
+		ciphertext, err := ecies.EncryptWithConfig(receiver.PublicKey, []byte("helloworld"), shortNonce)
+		require.NoError(t, err)
+		plaintext, err := ecies.DecryptWithConfig(receiver, ciphertext, shortNonce)
+		require.NoError(t, err)
+		require.Equal(t, "helloworld", string(plaintext))
+	})
+
+	t.Run("DecryptWithConfig, 12-byte nonce", func(t *testing.T) {
+		v := shortNonceCiphertextVectors[0]
+		plaintext, err := ecies.DecryptWithConfig(receiver, decodeHex(t, v.ciphertext), shortNonce)
+		require.NoError(t, err)
+		require.Equal(t, v.plaintext, string(plaintext))
 	})
 }
 

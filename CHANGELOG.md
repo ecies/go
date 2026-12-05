@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0
+
+- Add `Config`, `EncryptWithConfig` and `DecryptWithConfig`. `Config{SymmetricNonceLength: 12}` selects a 12-byte AES-256-GCM nonce, the format of `symmetric_nonce_length = 12` in eciespy, of `symmetricNonceLength = 12` in eciesjs and of the `aes-short-nonce` feature in eciesrs. With it, encryption and decryption work under `GODEBUG=fips140=only`, where `Encrypt` and `Decrypt` return an error. The zero `Config` selects the format of `Encrypt` and `Decrypt`, which are unchanged.
+
 ## 2.0.12
 
 - Validate keys: `NewPrivateKeyFromHex` rejects 0 and keys of n or more, and `Encrypt`, `Decrypt`, `Encapsulate`, `ECDH` and `Decapsulate` return an error for an invalid key instead of panicking or computing a key. `PrivateKey.Bytes` and `Hex` now return 32 bytes, and `Decrypt` accepts the ciphertext of an empty message.

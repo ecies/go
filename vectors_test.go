@@ -10,7 +10,8 @@ import "strings"
 //
 // Both use the default configuration: secp256k1, an uncompressed ephemeral
 // public key, HKDF-SHA256 over uncompressed points, and AES-256-GCM with a
-// 16-byte nonce.
+// 16-byte nonce. shortNonceCiphertextVectors differ only in their 12-byte
+// nonce.
 
 // The ciphertext vectors are encrypted to this key pair.
 const (
@@ -157,5 +158,31 @@ var ciphertextVectors = []struct {
 			"68b3e7688a5d6384e444de127f6c118d" + // nonce
 			"701a972d9bec1432ae441ad4ed7ba851" + // tag
 			"6187be92d44765d5782e638e4ad9", // encrypted message
+	},
+}
+
+// shortNonceCiphertextVectors are encrypted to receiverPubkeyHex by eciesjs
+// 0.5.2 with ECIES_CONFIG.symmetricNonceLength = 12.
+var shortNonceCiphertextVectors = []struct {
+	name       string
+	plaintext  string
+	ciphertext string
+}{
+	{
+		name:      "eciesjs",
+		plaintext: "helloworld",
+		ciphertext: "04fb98513482e88bfb6a051c49498cfe4401ab1f06eb4306653f90cf220c105dfd" + // ephemeral public key
+			"98f2d9c453fefa8279442a204b050729edfb8f42cd0d4f9768a781f8c05f797a" +
+			"f4cc467905264af4d9efec4b" + // nonce
+			"0639058e57266bba717d614ac6fc588c" + // tag
+			"8a46fc5cf3c5fe32518a", // encrypted message
+	},
+	{
+		name:      "eciesjs, empty message",
+		plaintext: "",
+		ciphertext: "049640254bec8b37510a167f2afcb920056f7000c2526e391d4c1508fcdf3dbccb" + // ephemeral public key
+			"44fdb2896a75de1a8d68e5b9bf6c83da5e9eaee99e4e985fd4a775ed3b3f799e" +
+			"38f11670b17bf19e9332a8b7" + // nonce
+			"53a4aac7989f8ee82adbcd8bd0d93cf4", // tag
 	},
 }
