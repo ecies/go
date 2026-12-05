@@ -18,10 +18,18 @@ const shortNonceLength = 12
 // Config{IsEphemeralKeyCompressed: true}.
 const compressedKeyLength = 33
 
+// xchachaNonceLength is the nonce length of XChaCha20-Poly1305.
+const xchachaNonceLength = 24
+
+// xchachaAuthFailed is the error of a ciphertext that fails authentication
+// with XChaCha20-Poly1305.
+const xchachaAuthFailed = "cannot decrypt ciphertext: chacha20poly1305: message authentication failed"
+
 var (
 	shortNonce             = ecies.Config{SymmetricNonceLength: shortNonceLength}
 	ephemeralKeyCompressed = ecies.Config{IsEphemeralKeyCompressed: true}
 	hkdfKeyCompressed      = ecies.Config{IsHKDFKeyCompressed: true}
+	xchacha                = ecies.Config{SymmetricAlgorithm: ecies.XChaCha20Poly1305}
 )
 
 func TestEncryptWithConfigAndDecryptWithConfig(t *testing.T) {
@@ -46,6 +54,19 @@ func TestEncryptWithConfigAndDecryptWithConfig(t *testing.T) {
 			compressedKeyLength,
 			shortNonceLength,
 		},
+		{"XChaCha20-Poly1305", xchacha, ephemeralKeyLength, xchachaNonceLength},
+		{
+			"XChaCha20-Poly1305, both compressed",
+			ecies.Config{IsEphemeralKeyCompressed: true, IsHKDFKeyCompressed: true, SymmetricAlgorithm: ecies.XChaCha20Poly1305},
+			compressedKeyLength,
+			xchachaNonceLength,
+		},
+		{
+			"XChaCha20-Poly1305, 12-byte AES nonce",
+			ecies.Config{SymmetricAlgorithm: ecies.XChaCha20Poly1305, SymmetricNonceLength: shortNonceLength},
+			ephemeralKeyLength,
+			xchachaNonceLength,
+		},
 	}
 	for _, c := range configs {
 		for _, msg := range []string{"", "helloworld🌍", strings.Repeat("a", 1000)} {
@@ -61,6 +82,22 @@ func TestEncryptWithConfigAndDecryptWithConfig(t *testing.T) {
 			})
 		}
 	}
+}
+
+// Each XChaCha20-Poly1305 ciphertext gets a new random nonce.
+// TestEncryptUsesNewEphemeralKeyAndNonce checks the AES-256-GCM nonce of
+// Encrypt.
+func TestEncryptWithConfigUsesNewXChaChaNonce(t *testing.T) {
+	receiver := mustPrivateKey(t, receiverPrivkeyHex)
+	msg := []byte("helloworld")
+
+	first, err := ecies.EncryptWithConfig(receiver.PublicKey, msg, xchacha)
+	require.NoError(t, err)
+	second, err := ecies.EncryptWithConfig(receiver.PublicKey, msg, xchacha)
+	require.NoError(t, err)
+
+	nonceEnd := ephemeralKeyLength + xchachaNonceLength
+	require.NotEqual(t, first[ephemeralKeyLength:nonceEnd], second[ephemeralKeyLength:nonceEnd], "nonce")
 }
 
 // The zero Config and a 16-byte nonce select the options of Encrypt and
@@ -89,26 +126,40 @@ func TestConfigFormats(t *testing.T) {
 	// bytes, still leaves room for the nonce and the tag.
 	long := []byte(strings.Repeat("a", 100))
 	others := []struct {
-		name    string
-		config  ecies.Config
-		wantErr string
+		name   string
+		config ecies.Config
+		// The error of Decrypt with the option's ciphertext, and of
+		// DecryptWithConfig with the option and Encrypt's ciphertext.
+		decryptErr, decryptWithConfigErr string
 	}{
-		{"12-byte nonce", shortNonce, authFailed},
-		{"HKDF key compressed", hkdfKeyCompressed, authFailed},
-		{"ephemeral key compressed", ephemeralKeyCompressed, "cannot parse public key"},
+		{"12-byte nonce", shortNonce, authFailed, authFailed},
+		{"HKDF key compressed", hkdfKeyCompressed, authFailed, authFailed},
+		{"ephemeral key compressed", ephemeralKeyCompressed, "cannot parse public key", "cannot parse public key"},
+		{"XChaCha20-Poly1305", xchacha, authFailed, xchachaAuthFailed},
 	}
 	for _, o := range others {
 		ciphertext, err := ecies.EncryptWithConfig(receiver.PublicKey, long, o.config)
 		require.NoError(t, err)
 		plaintext, err := ecies.Decrypt(receiver, ciphertext)
-		require.EqualError(t, err, o.wantErr, "Decrypt, %s", o.name)
+		require.EqualError(t, err, o.decryptErr, "Decrypt, %s", o.name)
 		require.Nil(t, plaintext)
 
 		ciphertext, err = ecies.Encrypt(receiver.PublicKey, long)
 		require.NoError(t, err)
 		plaintext, err = ecies.DecryptWithConfig(receiver, ciphertext, o.config)
-		require.EqualError(t, err, o.wantErr, "DecryptWithConfig, %s", o.name)
+		require.EqualError(t, err, o.decryptWithConfigErr, "DecryptWithConfig, %s", o.name)
 		require.Nil(t, plaintext)
+	}
+
+	// SymmetricNonceLength selects the AES-256-GCM nonce, so it leaves the
+	// format of XChaCha20-Poly1305 unchanged.
+	xchachaShortNonce := ecies.Config{SymmetricAlgorithm: ecies.XChaCha20Poly1305, SymmetricNonceLength: shortNonceLength}
+	for _, pair := range [][2]ecies.Config{{xchacha, xchachaShortNonce}, {xchachaShortNonce, xchacha}} {
+		ciphertext, err := ecies.EncryptWithConfig(receiver.PublicKey, msg, pair[0])
+		require.NoError(t, err)
+		plaintext, err := ecies.DecryptWithConfig(receiver, ciphertext, pair[1])
+		require.NoError(t, err, "encrypted with %+v, decrypted with %+v", pair[0], pair[1])
+		require.Equal(t, msg, plaintext)
 	}
 }
 
@@ -136,6 +187,13 @@ func TestDecryptWithConfigKnownCiphertexts(t *testing.T) {
 			require.Equal(t, v.plaintext, string(plaintext))
 		})
 	}
+	for _, v := range xchachaCiphertextVectors {
+		t.Run("XChaCha20-Poly1305/"+v.name, func(t *testing.T) {
+			plaintext, err := ecies.DecryptWithConfig(mustPrivateKey(t, v.privkey), decodeHex(t, v.ciphertext), v.config)
+			require.NoError(t, err)
+			require.Equal(t, v.plaintext, string(plaintext))
+		})
+	}
 }
 
 func TestDecryptWithConfigErrors(t *testing.T) {
@@ -147,6 +205,11 @@ func TestDecryptWithConfigErrors(t *testing.T) {
 
 	// The ciphertext of an empty message, with a compressed ephemeral key.
 	compressed := decodeHex(t, compressedKeyCiphertextVectors[1].ciphertext)
+
+	// A ciphertext of "helloworld" with XChaCha20-Poly1305.
+	xc := decodeHex(t, xchachaCiphertextVectors[0].ciphertext)
+	xcTagStart := ephemeralKeyLength + xchachaNonceLength
+	xcMessageStart := xcTagStart + tagLength
 
 	tests := []struct {
 		name       string
@@ -164,6 +227,12 @@ func TestDecryptWithConfigErrors(t *testing.T) {
 			compressed[:compressedKeyLength+nonceLength+tagLength-1],
 			"invalid length of message",
 		},
+		{"XChaCha20-Poly1305, shorter than key, nonce and tag", xchacha, xc[:xcMessageStart-1], "invalid length of message"},
+		// The last byte of the 24-byte nonce, past the 16 bytes AES-256-GCM
+		// would read.
+		{"XChaCha20-Poly1305, tampered nonce", xchacha, flipBit(xc, xcTagStart-1), xchachaAuthFailed},
+		{"XChaCha20-Poly1305, tampered tag", xchacha, flipBit(xc, xcTagStart), xchachaAuthFailed},
+		{"XChaCha20-Poly1305, tampered message", xchacha, flipBit(xc, xcMessageStart), xchachaAuthFailed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -180,19 +249,40 @@ func TestConfigErrors(t *testing.T) {
 	msg := []byte("helloworld")
 	ciphertext := decodeHex(t, ciphertextVectors[0].ciphertext)
 
-	for _, n := range []int{-1, 8, 24} {
-		t.Run(fmt.Sprintf("SymmetricNonceLength %d", n), func(t *testing.T) {
-			config := ecies.Config{SymmetricNonceLength: n}
-			wantErr := fmt.Sprintf("invalid symmetric nonce length: %d", n)
-
+	tests := []struct {
+		name    string
+		config  ecies.Config
+		wantErr string
+	}{
+		{"SymmetricNonceLength -1", ecies.Config{SymmetricNonceLength: -1}, "invalid symmetric nonce length: -1"},
+		{"SymmetricNonceLength 8", ecies.Config{SymmetricNonceLength: 8}, "invalid symmetric nonce length: 8"},
+		{"SymmetricNonceLength 24", ecies.Config{SymmetricNonceLength: 24}, "invalid symmetric nonce length: 24"},
+		// XChaCha20-Poly1305 ignores a nonce length of 16 or 12, but not
+		// another one, its own 24 included.
+		{
+			"XChaCha20-Poly1305, SymmetricNonceLength 24",
+			ecies.Config{SymmetricAlgorithm: ecies.XChaCha20Poly1305, SymmetricNonceLength: 24},
+			"invalid symmetric nonce length: 24",
+		},
+		{"SymmetricAlgorithm -1", ecies.Config{SymmetricAlgorithm: -1}, "invalid symmetric algorithm: -1"},
+		{"SymmetricAlgorithm 2", ecies.Config{SymmetricAlgorithm: 2}, "invalid symmetric algorithm: 2"},
+		// The algorithm is checked first.
+		{
+			"SymmetricAlgorithm 2, SymmetricNonceLength 8",
+			ecies.Config{SymmetricAlgorithm: 2, SymmetricNonceLength: 8},
+			"invalid symmetric algorithm: 2",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			for _, pub := range []*ecies.PublicKey{receiver.PublicKey, nil} {
-				out, err := ecies.EncryptWithConfig(pub, msg, config)
-				require.EqualError(t, err, wantErr, "EncryptWithConfig")
+				out, err := ecies.EncryptWithConfig(pub, msg, tt.config)
+				require.EqualError(t, err, tt.wantErr, "EncryptWithConfig")
 				require.Nil(t, out)
 			}
 			for _, priv := range []*ecies.PrivateKey{receiver, nil} {
-				out, err := ecies.DecryptWithConfig(priv, ciphertext, config)
-				require.EqualError(t, err, wantErr, "DecryptWithConfig")
+				out, err := ecies.DecryptWithConfig(priv, ciphertext, tt.config)
+				require.EqualError(t, err, tt.wantErr, "DecryptWithConfig")
 				require.Nil(t, out)
 			}
 		})

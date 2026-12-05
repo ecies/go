@@ -18,7 +18,7 @@ func sharedPoint(pub *PublicKey, d *big.Int) *PublicKey {
 	return &PublicKey{Curve: curve, X: x, Y: y}
 }
 
-// sharedKey derives the AES-256 key from the sender's public key and the
+// sharedKey derives the symmetric key from the sender's public key and the
 // shared point, both compressed if compressed is true and both uncompressed
 // otherwise, as eciespy, eciesjs and eciesrs do.
 func sharedKey(sender, shared *PublicKey, compressed bool) ([]byte, error) {

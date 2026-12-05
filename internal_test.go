@@ -33,12 +33,13 @@ func TestKDF(t *testing.T) {
 	}
 }
 
-// AES-256-GCM vectors with no additional data, with the 16-byte nonce Encrypt
-// uses and the 12-byte nonce of Config{SymmetricNonceLength: 12}. Each
-// vector's nonce sets the nonce length.
+// Vectors with no additional data: AES-256-GCM with the 16-byte nonce Encrypt
+// uses and the 12-byte nonce of Config{SymmetricNonceLength: 12}, and
+// XChaCha20-Poly1305. Each vector's nonce sets the nonce length.
 func TestSymDecrypt(t *testing.T) {
 	tests := []struct {
 		name                                  string
+		algorithm                             SymmetricAlgorithm
 		key, nonce, tag, encrypted, plaintext string // hex
 	}{
 		// eciesrs, test_aes_known_key in src/symmetric/mod.rs.
@@ -96,13 +97,23 @@ func TestSymDecrypt(t *testing.T) {
 			encrypted: "f58c16690122d75356907fd96b570fca",
 			plaintext: "549b365af913f3b081131ccb6b825588",
 		},
+		// eciesrs 0.2.15, test_xchacha20_known_key in src/symmetric/mod.rs.
+		{
+			name:      "eciesrs, XChaCha20-Poly1305",
+			algorithm: XChaCha20Poly1305,
+			key:       "27bd6ec46292a3b421cdaf8a3f0ca759cbc67bcbe7c5855aa0d1e0700fd0e828",
+			nonce:     "fbd5dd10431af533c403d6f4fa629931e5f31872d2f7e7b6",
+			tag:       "5b5ccc27324af03b7ca92dd067ad6eb5",
+			encrypted: "aa0664f3c00a09d098bf",
+			plaintext: "68656c6c6f776f726c64", // "helloworld"
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			nonce := mustDecodeHex(t, tt.nonce)
 			data := mustDecodeHex(t, tt.nonce+tt.tag+tt.encrypted)
 
-			plaintext, err := symDecrypt(mustDecodeHex(t, tt.key), data, len(nonce))
+			plaintext, err := symDecrypt(mustDecodeHex(t, tt.key), data, tt.algorithm, len(nonce))
 			require.NoError(t, err)
 			require.Equal(t, tt.plaintext, hex.EncodeToString(plaintext))
 		})
@@ -118,14 +129,23 @@ func TestSymEncrypt(t *testing.T) {
 		{"empty", ""},
 		{"helloworld", "helloworld"},
 	}
-	for _, nonceLength := range []int{16, 12} {
+	ciphers := []struct {
+		name        string
+		algorithm   SymmetricAlgorithm
+		nonceLength int
+	}{
+		{"16-byte nonce", AES256GCM, 16},
+		{"12-byte nonce", AES256GCM, 12},
+		{"XChaCha20-Poly1305", XChaCha20Poly1305, 24},
+	}
+	for _, c := range ciphers {
 		for _, tt := range tests {
-			t.Run(fmt.Sprintf("%d-byte nonce/%s", nonceLength, tt.name), func(t *testing.T) {
-				data, err := symEncrypt(key, []byte(tt.msg), nonceLength)
+			t.Run(fmt.Sprintf("%s/%s", c.name, tt.name), func(t *testing.T) {
+				data, err := symEncrypt(key, []byte(tt.msg), c.algorithm, c.nonceLength)
 				require.NoError(t, err)
-				require.Len(t, data, nonceLength+16+len(tt.msg)) // nonce, tag, encrypted message
+				require.Len(t, data, c.nonceLength+16+len(tt.msg)) // nonce, tag, encrypted message
 
-				plaintext, err := symDecrypt(key, data, nonceLength)
+				plaintext, err := symDecrypt(key, data, c.algorithm, c.nonceLength)
 				require.NoError(t, err)
 				require.Equal(t, tt.msg, string(plaintext))
 			})

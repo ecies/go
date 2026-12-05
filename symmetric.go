@@ -6,31 +6,43 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"fmt"
+
+	"golang.org/x/crypto/chacha20poly1305"
 )
 
-// symEncrypt encrypts msg with AES-256-GCM under key and a random nonce of
-// nonceLength bytes, 16 or 12. It returns the nonce, the tag and the encrypted
-// message, in that order, as eciespy, eciesjs and eciesrs lay them out.
-func symEncrypt(key, msg []byte, nonceLength int) ([]byte, error) {
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, fmt.Errorf("cannot create new aes block: %w", err)
+// symEncrypt encrypts msg under key with algorithm and a random nonce of
+// nonceLength bytes: 16 or 12 for AES-256-GCM, 24 for XChaCha20-Poly1305. It
+// returns the nonce, the tag and the encrypted message, in that order, as
+// eciespy, eciesjs and eciesrs lay them out.
+func symEncrypt(key, msg []byte, algorithm SymmetricAlgorithm, nonceLength int) ([]byte, error) {
+	var aead cipher.AEAD
+	if algorithm == XChaCha20Poly1305 {
+		x, err := chacha20poly1305.NewX(key)
+		if err != nil {
+			return nil, fmt.Errorf("cannot create xchacha20-poly1305: %w", err)
+		}
+		aead = x
+	} else {
+		block, err := aes.NewCipher(key)
+		if err != nil {
+			return nil, fmt.Errorf("cannot create new aes block: %w", err)
+		}
+
+		aead, err = newGCM(block, nonceLength)
+		if err != nil {
+			return nil, fmt.Errorf("cannot create aes gcm: %w", err)
+		}
 	}
 
-	aesgcm, err := newGCM(block, nonceLength)
-	if err != nil {
-		return nil, fmt.Errorf("cannot create aes gcm: %w", err)
-	}
-
-	// The nonce argument is empty where aesgcm picks the nonce itself.
-	nonce := make([]byte, aesgcm.NonceSize())
+	// The nonce argument is empty where aead picks the nonce itself.
+	nonce := make([]byte, aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, fmt.Errorf("cannot read random bytes for nonce: %w", err)
 	}
 
 	// Seal appends to nonce the nonce it picks, if any, then the encrypted
 	// message and the tag.
-	sealed := aesgcm.Seal(nonce, nonce, msg, nil)
+	sealed := aead.Seal(nonce, nonce, msg, nil)
 	nonce = sealed[:nonceLength]
 	encrypted := sealed[nonceLength : nonceLength+len(msg)]
 	tag := sealed[nonceLength+len(msg):]
@@ -38,29 +50,38 @@ func symEncrypt(key, msg []byte, nonceLength int) ([]byte, error) {
 	return bytes.Join([][]byte{nonce, tag, encrypted}, nil), nil
 }
 
-// symDecrypt decrypts data, laid out as symEncrypt returns it, with
-// AES-256-GCM under key and a nonce of nonceLength bytes. The caller checks
-// that data holds at least the nonce and the tag.
-func symDecrypt(key, data []byte, nonceLength int) ([]byte, error) {
+// symDecrypt decrypts data, laid out as symEncrypt returns it, under key with
+// algorithm and a nonce of nonceLength bytes. The caller checks that data
+// holds at least the nonce and the tag.
+func symDecrypt(key, data []byte, algorithm SymmetricAlgorithm, nonceLength int) ([]byte, error) {
 	nonce := data[:nonceLength]
 	tag := data[nonceLength : nonceLength+tagLength]
 	encrypted := data[nonceLength+tagLength:]
 
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, fmt.Errorf("cannot create new aes block: %w", err)
-	}
+	var aead cipher.AEAD
+	if algorithm == XChaCha20Poly1305 {
+		x, err := chacha20poly1305.NewX(key)
+		if err != nil {
+			return nil, fmt.Errorf("cannot create xchacha20-poly1305: %w", err)
+		}
+		aead = x
+	} else {
+		block, err := aes.NewCipher(key)
+		if err != nil {
+			return nil, fmt.Errorf("cannot create new aes block: %w", err)
+		}
 
-	gcm, err := newGCM(block, nonceLength)
-	if err != nil {
-		return nil, fmt.Errorf("cannot create gcm cipher: %w", err)
+		aead, err = newGCM(block, nonceLength)
+		if err != nil {
+			return nil, fmt.Errorf("cannot create gcm cipher: %w", err)
+		}
 	}
 
 	// Open takes the first NonceSize bytes of the nonce as its nonce argument,
 	// and expects the rest of the nonce, the encrypted message and the tag as
 	// the ciphertext.
-	n := gcm.NonceSize()
-	plaintext, err := gcm.Open(nil, nonce[:n], bytes.Join([][]byte{nonce[n:], encrypted, tag}, nil), nil)
+	n := aead.NonceSize()
+	plaintext, err := aead.Open(nil, nonce[:n], bytes.Join([][]byte{nonce[n:], encrypted, tag}, nil), nil)
 	if err != nil {
 		return nil, fmt.Errorf("cannot decrypt ciphertext: %w", err)
 	}
