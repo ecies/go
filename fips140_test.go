@@ -15,7 +15,8 @@ import (
 // fips140Only is the GODEBUG setting for strict FIPS 140-3 enforcement. Go then
 // refuses AES-GCM with a nonce the caller chooses, which the default ciphertext
 // layout needs, so Encrypt and Decrypt return an error. With a 12-byte nonce,
-// EncryptWithConfig and DecryptWithConfig still work.
+// EncryptWithConfig and DecryptWithConfig still work. golang.org/x/crypto
+// refuses XChaCha20-Poly1305.
 const fips140Only = "fips140=only"
 
 func TestFIPS140OnlyMode(t *testing.T) {
@@ -29,13 +30,26 @@ func TestFIPS140OnlyMode(t *testing.T) {
 	t.Run("Encrypt", func(t *testing.T) {
 		ciphertext, err := ecies.Encrypt(receiver.PublicKey, []byte("helloworld"))
 		require.Nil(t, ciphertext)
-		requireGCMRefusal(t, err, "cannot create aes gcm: ")
+		requireFIPS140Refusal(t, err, "cannot create aes gcm: ")
 	})
 
 	t.Run("Decrypt", func(t *testing.T) {
 		plaintext, err := ecies.Decrypt(receiver, decodeHex(t, ciphertextVectors[0].ciphertext))
 		require.Nil(t, plaintext)
-		requireGCMRefusal(t, err, "cannot create gcm cipher: ")
+		requireFIPS140Refusal(t, err, "cannot create gcm cipher: ")
+	})
+
+	t.Run("EncryptWithConfig, XChaCha20-Poly1305", func(t *testing.T) {
+		ciphertext, err := ecies.EncryptWithConfig(receiver.PublicKey, []byte("helloworld"), xchacha)
+		require.Nil(t, ciphertext)
+		requireFIPS140Refusal(t, err, "cannot create xchacha20-poly1305: ")
+	})
+
+	t.Run("DecryptWithConfig, XChaCha20-Poly1305", func(t *testing.T) {
+		v := xchachaCiphertextVectors[0]
+		plaintext, err := ecies.DecryptWithConfig(receiver, decodeHex(t, v.ciphertext), v.config)
+		require.Nil(t, plaintext)
+		requireFIPS140Refusal(t, err, "cannot create xchacha20-poly1305: ")
 	})
 
 	t.Run("EncryptWithConfig, 12-byte nonce", func(t *testing.T) {
@@ -78,9 +92,10 @@ func runWithFIPS140Only(t *testing.T) {
 	require.Contains(t, string(out), "--- PASS: "+t.Name(), "%s", out)
 }
 
-// requireGCMRefusal checks that err is Go's FIPS 140-only refusal of AES-GCM
-// with a nonce the caller chooses, wrapped with prefix.
-func requireGCMRefusal(t *testing.T, err error, prefix string) {
+// requireFIPS140Refusal checks that err is a refusal of a cipher in FIPS
+// 140-only mode, wrapped with prefix: Go's refusal of AES-GCM with a nonce the
+// caller chooses, or golang.org/x/crypto's refusal of XChaCha20-Poly1305.
+func requireFIPS140Refusal(t *testing.T, err error, prefix string) {
 	t.Helper()
 	require.Error(t, err)
 	require.True(t, strings.HasPrefix(err.Error(), prefix), "%q does not start with %q", err, prefix)

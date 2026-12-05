@@ -11,11 +11,13 @@ import (
 //
 //   - eciesjs 0.5.2, which uses noble-curves for secp256k1
 //   - the ecies/py demo server at https://demo.ecies.org/
+//   - eciesrs 0.2.15, for one XChaCha20-Poly1305 ciphertext
 //
-// Both use the default configuration: secp256k1, an uncompressed ephemeral
-// public key, HKDF-SHA256 over uncompressed points, and AES-256-GCM with a
-// 16-byte nonce. shortNonceCiphertextVectors differ only in their 12-byte
-// nonce, and compressedKeyCiphertextVectors in the options each one names.
+// The vectors use the default configuration: secp256k1, an uncompressed
+// ephemeral public key, HKDF-SHA256 over uncompressed points, and AES-256-GCM
+// with a 16-byte nonce. shortNonceCiphertextVectors differ only in their
+// 12-byte nonce, and compressedKeyCiphertextVectors and
+// xchachaCiphertextVectors in the options each one names.
 
 // The ciphertext vectors are encrypted to this key pair.
 const (
@@ -269,5 +271,93 @@ var compressedKeyCiphertextVectors = []struct {
 		ciphertext: "03193dd679860c1a56aad53af913ff822625439a20e68a262d481c6b5439b007a4" + // ephemeral public key
 			"977a9d61f20d7ed65f439c74" + // nonce
 			"1dabf7787af6740370d6a6c2b83d7ab6", // tag
+	},
+}
+
+// xchachaCiphertextVectors use XChaCha20-Poly1305. eciesjs 0.5.2 encrypted
+// the first six to receiverPubkeyHex, with ECIES_CONFIG.symmetricAlgorithm =
+// "xchacha20" and the other options set as config shows. The last is
+// test_known_encrypted_xchacha20 in src/elliptic/secp256k1.rs of eciesrs
+// 0.2.15, built with the xchacha20 feature, and has its own private key.
+var xchachaCiphertextVectors = []struct {
+	name       string
+	privkey    string
+	config     ecies.Config
+	plaintext  string
+	ciphertext string
+}{
+	{
+		name:      "eciesjs",
+		privkey:   receiverPrivkeyHex,
+		config:    ecies.Config{SymmetricAlgorithm: ecies.XChaCha20Poly1305},
+		plaintext: "helloworld",
+		ciphertext: "04712581808761e3a713834126bb43a0a90f932963201fcea23a8bd44741070ef3" + // ephemeral public key
+			"c5f7266d67ab484da7620f754c33926a85a41d09a421832b4157b9e202992db7" +
+			"dbf83842eaa36f06769b9457b018185a0e402d8880a945bf" + // nonce
+			"e62204e2030c249c2d05396e8d15327e" + // tag
+			"8598ed0cf52f5a3a2c87", // encrypted message
+	},
+	{
+		name:      "eciesjs, empty message",
+		privkey:   receiverPrivkeyHex,
+		config:    ecies.Config{SymmetricAlgorithm: ecies.XChaCha20Poly1305},
+		plaintext: "",
+		ciphertext: "0479395abb2f96993cf4849999bc2f8ca6f06042474b318257f69571a6e99dbf3c" + // ephemeral public key
+			"d6f1acf734b157bf30d668776c81dc59d278b4fe9ca8aaf7d01ce93fb68a0c86" +
+			"25644be2036fae7371b6dfa3dc84da5a74583d479aefbc7f" + // nonce
+			"0f64c64eac454692b707f4bcbdab8e39", // tag
+	},
+	{
+		name:      "eciesjs, both compressed",
+		privkey:   receiverPrivkeyHex,
+		config:    ecies.Config{IsEphemeralKeyCompressed: true, IsHKDFKeyCompressed: true, SymmetricAlgorithm: ecies.XChaCha20Poly1305},
+		plaintext: "helloworld",
+		ciphertext: "02078303c7eece6608c45112e340fc3146b8fa0d16038cce2802d27e4396c0a169" + // ephemeral public key
+			"fa6134102ef2afe32244fd616a794e8c5f74026f75e5b3e6" + // nonce
+			"4ce0685697fb81a9f426e68b9fe0151c" + // tag
+			"0bef48d98445881349cc", // encrypted message
+	},
+	{
+		name:      "eciesjs, both compressed, empty message",
+		privkey:   receiverPrivkeyHex,
+		config:    ecies.Config{IsEphemeralKeyCompressed: true, IsHKDFKeyCompressed: true, SymmetricAlgorithm: ecies.XChaCha20Poly1305},
+		plaintext: "",
+		ciphertext: "0331f9691f414ec8cf4f64785dc416b3618f58956030d4617e109877ae067270ee" + // ephemeral public key
+			"5471e937f908729cf99e0247a71e903002a808b37bd8d9d4" + // nonce
+			"7d5cd775ea05262f0c2673d6a0d0bfc8", // tag
+	},
+	// eciesjs ignores symmetricNonceLength = 12 with XChaCha20-Poly1305: the
+	// nonce is still 24 bytes.
+	{
+		name:      "eciesjs, 12-byte AES nonce",
+		privkey:   receiverPrivkeyHex,
+		config:    ecies.Config{SymmetricAlgorithm: ecies.XChaCha20Poly1305, SymmetricNonceLength: 12},
+		plaintext: "helloworld",
+		ciphertext: "049bd4adce13f0ec7230380a25db05b3f667d23b83ceff36a49cbd905f8fcc860c" + // ephemeral public key
+			"e9c26925fdedc8fbf49a541ee65ccb3c29b8d6571ab284a8ee1f1a3461d99159" +
+			"ac049dde2da125ab57290fd2e56b9927cd54e950abfaee5f" + // nonce
+			"426b6bcf0fd3f916a9b19cea4e6748ba" + // tag
+			"489d4ee943d091bd627a", // encrypted message
+	},
+	{
+		name:      "eciesjs, 12-byte AES nonce, empty message",
+		privkey:   receiverPrivkeyHex,
+		config:    ecies.Config{SymmetricAlgorithm: ecies.XChaCha20Poly1305, SymmetricNonceLength: 12},
+		plaintext: "",
+		ciphertext: "04a0270073b2d844f66597ecfd53a13921bf51e1d23d3b02cdcce08405ba3117a7" + // ephemeral public key
+			"ccde5f5083a1ae2d8a64a0ace35ee4932fa885b1072c6968fab11b3b2c548b52" +
+			"3945b3e8dc840b7eef7d06cedea761e9e90e22b8d1944a5e" + // nonce
+			"1d46a280ba2418cbfa7de2bfb17c9904", // tag
+	},
+	{
+		name:      "eciesrs",
+		privkey:   "9445d8b9911622546a266b2e663bf2b498073a64279409afb9ef20f8259c651f",
+		config:    ecies.Config{SymmetricAlgorithm: ecies.XChaCha20Poly1305},
+		plaintext: "hello world🌍",
+		ciphertext: "04eaf35ad4dde0ace3f673fec6be164dc68e11aa9c1988d4c1b91f0ccdef94cf59" + // ephemeral public key
+			"1aae4e9daf5f8a87837136fc70811df852015a8b4e2cb374c27db16933536085" +
+			"f34470ffef72667bbe984c145302fc8d37f66563339c47f4" + // nonce
+			"1ef871ee0ebda8c1bad133c3b203c769" + // tag
+			"cb694e5adbd6c9f02b2eedd939875a", // encrypted message
 	},
 }

@@ -53,16 +53,16 @@ func main() {
 
 ## Ciphertext format
 
-`Encrypt` returns, and `Decrypt` accepts, these parts in order. `EncryptWithConfig` and `DecryptWithConfig` take a `Config`, which can select a compressed ephemeral public key and a 12-byte nonce:
+`Encrypt` returns, and `Decrypt` accepts, these parts in order. `EncryptWithConfig` and `DecryptWithConfig` take a `Config`, which can select a compressed ephemeral public key, a 12-byte nonce and XChaCha20-Poly1305 in place of AES-256-GCM:
 
 | Part | Length |
 | --- | --- |
 | Ephemeral public key | 65 bytes, uncompressed, or 33 compressed with `Config{IsEphemeralKeyCompressed: true}` |
-| AES-256-GCM nonce | 16 bytes, or 12 with `Config{SymmetricNonceLength: 12}` |
-| AES-256-GCM tag | 16 bytes |
+| Nonce | AES-256-GCM: 16 bytes, or 12 with `Config{SymmetricNonceLength: 12}`. XChaCha20-Poly1305, selected with `Config{SymmetricAlgorithm: ecies.XChaCha20Poly1305}`: 24 bytes |
+| Tag | 16 bytes |
 | Encrypted message | Length of the message |
 
-The AES-256-GCM key is HKDF-SHA256, with no salt or info, of the ephemeral public key followed by the shared point, both uncompressed, or both compressed with `Config{IsHKDFKeyCompressed: true}`.
+The 32-byte symmetric key is HKDF-SHA256, with no salt or info, of the ephemeral public key followed by the shared point, both uncompressed, or both compressed with `Config{IsHKDFKeyCompressed: true}`.
 
 This is the default configuration of [eciespy](https://github.com/ecies/py), [eciesjs](https://github.com/ecies/js) and [eciesrs](https://github.com/ecies/rs), so each of them decrypts this package's ciphertexts and the reverse. Their options match these `Config` fields:
 
@@ -70,13 +70,16 @@ This is the default configuration of [eciespy](https://github.com/ecies/py), [ec
 | --- | --- | --- |
 | `IsEphemeralKeyCompressed` | `is_ephemeral_key_compressed` | `isEphemeralKeyCompressed` |
 | `IsHKDFKeyCompressed` | `is_hkdf_key_compressed` | `isHkdfKeyCompressed` |
+| `SymmetricAlgorithm` | eciespy `symmetric_algorithm`; for `XChaCha20Poly1305`, the eciesrs feature `xchacha20` | `symmetricAlgorithm` |
 | `SymmetricNonceLength` | eciespy `symmetric_nonce_length`; for 12, the eciesrs feature `aes-short-nonce` | `symmetricNonceLength` |
 
-This package doesn't support their other options: XChaCha20-Poly1305, x25519 and ed25519.
+`AES256GCM` and `XChaCha20Poly1305` match the values `"aes-256-gcm"` and `"xchacha20"` of `symmetric_algorithm` and `symmetricAlgorithm`. As in those libraries, XChaCha20-Poly1305 ignores `SymmetricNonceLength`; it must still be 0, 16 or 12.
+
+This package doesn't support their other options: x25519 and ed25519.
 
 ## Go's FIPS 140-3 mode
 
-With `GODEBUG=fips140=only`, Go refuses AES-GCM with a nonce the caller chooses, so `Encrypt` and `Decrypt` return an error. A 12-byte nonce works: Go allows `cipher.NewGCMWithRandomNonce`, which draws the nonce itself to encrypt and reads it from the ciphertext to decrypt.
+With `GODEBUG=fips140=only`, Go refuses AES-GCM with a nonce the caller chooses, so `Encrypt` and `Decrypt` return an error. golang.org/x/crypto refuses XChaCha20-Poly1305 too. A 12-byte AES-256-GCM nonce works: Go allows `cipher.NewGCMWithRandomNonce`, which draws the nonce itself to encrypt and reads it from the ciphertext to decrypt.
 
 ```go
 config := ecies.Config{SymmetricNonceLength: 12}
@@ -99,7 +102,7 @@ golangci-lint run                          # linters and formatters set in .gola
 
 Tests in package `eciesgo_test` use only the exported interface. `internal_test.go` is the only test file that reaches unexported code.
 
-Expected values in `vectors_test.go` come from eciesjs and the ecies/py demo server, not from this package. `internal_test.go` checks the key derivation against HKDF vectors from eciesrs and RFC 5869.
+Expected values in `vectors_test.go` come from eciesjs, eciesrs and the ecies/py demo server, not from this package. `internal_test.go` checks the key derivation against HKDF vectors from eciesrs and RFC 5869.
 
 CI builds for Linux with and without cgo and for WebAssembly, then runs the tests with and without cgo, with and without the race detector. A separate workflow runs golangci-lint v2.15 with and without cgo. Both use the Go version in `go.mod`.
 
