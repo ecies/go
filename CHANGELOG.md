@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.0
+
+- Add the package `github.com/ecies/go/v2/x25519`: ECIES with X25519 key agreement, the format of `elliptic_curve = "x25519"` in eciespy, of `ellipticCurve = "x25519"` in eciesjs, and of `EllipticCurve::X25519` in eciesrs 0.3 or the `x25519` feature in eciesrs 0.2. It has the root package's functions and methods, except `ECDH`, with its own `PrivateKey`, `PublicKey`, `Config` and `SymmetricAlgorithm` types. Keys are 32 bytes, and every function that agrees a key returns an error for a public key of low order. It doesn't import the root package, so it builds no secp256k1 backend. Go refuses X25519 with `GODEBUG=fips140=only`.
+
 ## 2.1.0
 
 - Add `Config`, `EncryptWithConfig` and `DecryptWithConfig`. `Config{SymmetricNonceLength: 12}` selects a 12-byte AES-256-GCM nonce, the format of `symmetric_nonce_length = 12` in eciespy, of `symmetricNonceLength = 12` in eciesjs and of the `aes-short-nonce` feature in eciesrs. With it, encryption and decryption work under `GODEBUG=fips140=only`, where `Encrypt` and `Decrypt` return an error. The zero `Config` selects the format of `Encrypt` and `Decrypt`, which are unchanged.
