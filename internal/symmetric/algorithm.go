@@ -2,8 +2,8 @@ package symmetric
 
 import "fmt"
 
-// Algorithm is an authenticated cipher. Its values are those of the root
-// package's SymmetricAlgorithm.
+// Algorithm is an authenticated cipher. Its values are those of
+// SymmetricAlgorithm in the root package and in x25519, which convert to it.
 type Algorithm int
 
 const (

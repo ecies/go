@@ -34,13 +34,13 @@ jobs:
           go-version-file: go.mod
 
       - name: Build w/ CGO
-        run: go build
+        run: go build ./...
 
       - name: Build w/o CGO
-        run: CGO_ENABLED=0 go build
+        run: CGO_ENABLED=0 go build ./...
 
       - name: WASM Build
-        run: GOOS=js GOARCH=wasm go build
+        run: GOOS=js GOARCH=wasm go build ./...
 
       - name: Test decompression w/ CGO
         run: go test -v -run TestPublicKeyDecompression -count 100
@@ -49,9 +49,10 @@ jobs:
         run: CGO_ENABLED=0 go test -v -run TestPublicKeyDecompression -count 100
 
       # -coverpkg=./... counts each package's lines as run by the tests of
-      # every package. Only the root's tests run internal/symmetric's
-      # NonceLength, Decrypt's authentication failure and, in
-      # TestFIPS140OnlyMode, the FIPS 140-only refusals.
+      # every package. Only the tests of the root package and x25519 run
+      # internal/symmetric's NonceLength and Decrypt's authentication
+      # failure, and only the root's TestFIPS140OnlyMode runs its FIPS
+      # 140-only refusals.
       - name: Test w/ CGO
         run: go test -short=$TEST_SHORT -v -coverpkg=./... -coverprofile=coverage-cgo.out ./...
 
