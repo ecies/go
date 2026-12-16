@@ -7,7 +7,7 @@
 
 Elliptic Curve Integrated Encryption Scheme for secp256k1 and, in the package `x25519`, for X25519, written in Go with **minimal** dependencies.
 
-This is the Go version of [ecies/py](https://github.com/ecies/py) with a built-in class-like secp256k1 API, you may go there for detailed documentation of the mechanism under the hood.
+This is the Go version of [ecies/py](https://github.com/ecies/py), with key types for secp256k1 and X25519. ecies/py documents the mechanism in detail.
 
 ## Install
 
@@ -64,22 +64,15 @@ func main() {
 
 The 32-byte symmetric key is HKDF-SHA256, with no salt or info, of the ephemeral public key followed by the shared point, both uncompressed, or both compressed with `Config{IsHKDFKeyCompressed: true}`.
 
-This is the default configuration of [eciespy](https://github.com/ecies/py), [eciesjs](https://github.com/ecies/js) and [eciesrs](https://github.com/ecies/rs), so each of them decrypts this package's ciphertexts and the reverse. Their options match these `Config` fields:
+This is the default configuration of [eciespy](https://github.com/ecies/py), [eciesjs](https://github.com/ecies/js) and [eciesrs](https://github.com/ecies/rs), so each of them decrypts this package's ciphertexts and the reverse. Each `Config` field matches the option of the same name in those libraries.
 
-| `Config` field | eciespy and eciesrs | eciesjs |
-| --- | --- | --- |
-| `IsEphemeralKeyCompressed` | `is_ephemeral_key_compressed` | `isEphemeralKeyCompressed` |
-| `IsHKDFKeyCompressed` | `is_hkdf_key_compressed` | `isHkdfKeyCompressed` |
-| `SymmetricAlgorithm` | eciespy `symmetric_algorithm`; for `XChaCha20Poly1305`, the eciesrs feature `xchacha20` | `symmetricAlgorithm` |
-| `SymmetricNonceLength` | eciespy `symmetric_nonce_length`; for 12, the eciesrs feature `aes-short-nonce` | `symmetricNonceLength` |
-
-`AES256GCM` and `XChaCha20Poly1305` match the values `"aes-256-gcm"` and `"xchacha20"` of `symmetric_algorithm` and `symmetricAlgorithm`. As in those libraries, XChaCha20-Poly1305 ignores `SymmetricNonceLength`; it must still be 0, 16 or 12.
+XChaCha20-Poly1305 ignores `SymmetricNonceLength`, which must still be 0, 16 or 12.
 
 The package `x25519` supports their x25519 option, as the next section describes. This module doesn't support ed25519.
 
 ## X25519
 
-The package `github.com/ecies/go/v2/x25519` implements ECIES with X25519 key agreement (RFC 7748), in the format of eciespy with `elliptic_curve = "x25519"`, eciesjs with `ellipticCurve = "x25519"`, and eciesrs with `EllipticCurve::X25519` in 0.3 or the feature `x25519` in 0.2. It has the root package's functions and methods, with its own `PrivateKey`, `PublicKey`, `Config` and `SymmetricAlgorithm` types:
+The package `github.com/ecies/go/v2/x25519` implements ECIES with X25519 key agreement (RFC 7748), in the format of the x25519 option of eciespy, eciesjs and eciesrs. It has the root package's functions and methods, with its own `PrivateKey`, `PublicKey`, `Config` and `SymmetricAlgorithm` types:
 
 ```go
 import "github.com/ecies/go/v2/x25519"
@@ -95,7 +88,7 @@ It differs from the root package in these ways:
 
 - Keys are 32 bytes. `NewPrivateKeyFromBytes` returns an error for any other length, and `PublicKey.Bytes` and `Hex` take no `compressed` argument.
 - The ciphertext starts with a 32-byte ephemeral public key, and the symmetric key is HKDF-SHA256 of that key followed by the 32-byte shared point. `Config` has `SymmetricAlgorithm` and `SymmetricNonceLength`, and no fields for compressed keys.
-- Every function that agrees a key returns an error for a public key of low order, whose shared point is all zeros, as eciesjs and eciesrs 0.2.16 and later do.
+- Every function that agrees a key returns an error for a public key of low order, whose shared point is all zeros.
 - `PrivateKey` has no `ECDH` method.
 - The package doesn't import the root package, so it builds neither libsecp256k1 nor decred's secp256k1.
 - Go refuses X25519 with `GODEBUG=fips140=only`, so every function that generates or parses a key returns an error there.

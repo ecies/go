@@ -73,7 +73,7 @@ func TestSymDecrypt(t *testing.T) {
 			encrypted: "",
 			plaintext: "",
 		},
-		// eciesrs, test_aes_known_key with the aes-short-nonce feature.
+		// eciesrs 0.2.15, test_aes_known_key with the aes-short-nonce feature.
 		{
 			name:      "eciesrs, 12-byte nonce",
 			key:       "0000000000000000000000000000000000000000000000000000000000000000",

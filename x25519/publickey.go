@@ -65,11 +65,11 @@ func (k *PublicKey) Equals(pub *PublicKey) bool {
 
 // Decapsulate returns the symmetric key that k, the sender's public key,
 // shares with priv: HKDF-SHA256 of k's 32 bytes as given followed by the
-// shared point, as in eciesjs and eciesrs. For the public key this package
-// computes from the sender's private key, that is the key Encapsulate returns
-// for the sender's private key and priv's public key. It returns an error if
-// k or priv is nil or the zero value, or if the shared point is all zeros,
-// which happens when k is a point of low order.
+// shared point. For the public key this package computes from the sender's
+// private key, that is the key Encapsulate returns for the sender's private
+// key and priv's public key. It returns an error if k or priv is nil or the
+// zero value, or if the shared point is all zeros, which happens when k is a
+// point of low order.
 func (k *PublicKey) Decapsulate(priv *PrivateKey) ([]byte, error) {
 	if k == nil || k.key == nil {
 		return nil, errors.New("invalid public key")
