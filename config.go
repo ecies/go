@@ -1,6 +1,6 @@
 package eciesgo
 
-import "fmt"
+import "github.com/ecies/go/v2/internal/symmetric"
 
 // Config selects options of the ciphertext format and of the key derivation
 // for EncryptWithConfig and DecryptWithConfig. The sender and the receiver
@@ -63,22 +63,11 @@ func (c Config) ephemeralKeyLength() int {
 // AES-256-GCM, and 24 for XChaCha20-Poly1305. It returns an error if c selects
 // no cipher, checking the algorithm first.
 func (c Config) nonceLength() (int, error) {
-	if c.SymmetricAlgorithm != AES256GCM && c.SymmetricAlgorithm != XChaCha20Poly1305 {
-		return 0, fmt.Errorf("invalid symmetric algorithm: %d", c.SymmetricAlgorithm)
-	}
+	return symmetric.NonceLength(c.algorithm(), c.SymmetricNonceLength)
+}
 
-	aesNonceLength := 0
-	switch c.SymmetricNonceLength {
-	case 0, defaultNonceLength:
-		aesNonceLength = defaultNonceLength
-	case shortNonceLength:
-		aesNonceLength = shortNonceLength
-	default:
-		return 0, fmt.Errorf("invalid symmetric nonce length: %d", c.SymmetricNonceLength)
-	}
-
-	if c.SymmetricAlgorithm == XChaCha20Poly1305 {
-		return xchachaNonceLength, nil
-	}
-	return aesNonceLength, nil
+// algorithm returns the cipher c selects as the symmetric package names it.
+// The constants of SymmetricAlgorithm have the same values.
+func (c Config) algorithm() symmetric.Algorithm {
+	return symmetric.Algorithm(c.SymmetricAlgorithm)
 }

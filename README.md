@@ -100,11 +100,11 @@ go test -tags=ecies_test_race -race ./...  # race detector with the pure Go secp
 golangci-lint run                          # linters and formatters set in .golangci.yml
 ```
 
-Tests in package `eciesgo_test` use only the exported interface. `internal_test.go` is the only test file that reaches unexported code.
+Tests in package `eciesgo_test` use only the exported interface. Only the tests in `internal/symmetric` call code outside it. That package holds the key derivation and the ciphers, and other modules can't import it.
 
-Expected values in `vectors_test.go` come from eciesjs, eciesrs and the ecies/py demo server, not from this package. `internal_test.go` checks the key derivation against HKDF vectors from eciesrs and RFC 5869.
+Expected values in `vectors_test.go` come from eciesjs, eciesrs and the ecies/py demo server, not from this package. `internal/symmetric/symmetric_test.go` checks the key derivation against HKDF vectors from eciesrs and RFC 5869, and the ciphers against vectors from eciesrs and Wycheproof.
 
-CI builds for Linux with and without cgo and for WebAssembly, then runs the tests with and without cgo, with and without the race detector. A separate workflow runs golangci-lint v2.15 with and without cgo. Both use the Go version in `go.mod`.
+The Go workflow runs one job each on Linux, macOS and Windows. Each job builds with and without cgo and for WebAssembly, then runs the tests with libsecp256k1 through cgo and with the pure Go secp256k1, each with and without the race detector. Only the Linux job runs the two tests that call https://demo.ecies.org/. The golangci-lint workflow runs golangci-lint v2.15 on Linux with and without cgo. On each pull request to master, the go-apidiff workflow compares the exported API with the base branch's. All three workflows use the Go version in `go.mod`.
 
 ## Benchmarks
 With CGO:

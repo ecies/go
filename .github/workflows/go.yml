@@ -48,11 +48,15 @@ jobs:
       - name: Test decompression w/o CGO
         run: CGO_ENABLED=0 go test -v -run TestPublicKeyDecompression -count 100
 
+      # -coverpkg=./... counts each package's lines as run by the tests of
+      # every package. Only the root's tests run internal/symmetric's
+      # NonceLength, Decrypt's authentication failure and, in
+      # TestFIPS140OnlyMode, the FIPS 140-only refusals.
       - name: Test w/ CGO
-        run: go test -short=$TEST_SHORT -v -coverprofile=coverage-cgo.out ./...
+        run: go test -short=$TEST_SHORT -v -coverpkg=./... -coverprofile=coverage-cgo.out ./...
 
       - name: Test w/o CGO
-        run: CGO_ENABLED=0 go test -short=$TEST_SHORT -v -coverprofile=coverage-nocgo.out ./...
+        run: CGO_ENABLED=0 go test -short=$TEST_SHORT -v -coverpkg=./... -coverprofile=coverage-nocgo.out ./...
 
       # Each run builds one of the two curve backends, secp256k1_cgo.go or
       # secp256k1_nocgo.go, so Codecov gets both profiles and merges them.

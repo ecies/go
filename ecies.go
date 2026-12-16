@@ -9,19 +9,17 @@ package eciesgo
 import (
 	"bytes"
 	"fmt"
+
+	"github.com/ecies/go/v2/internal/symmetric"
 )
 
-// Byte lengths of keys and of the parts of a ciphertext.
+// Byte lengths of keys. The symmetric package gives the lengths of the
+// symmetric key, the nonces and the tag.
 const (
 	privateKeyLength            = 32                     // big-endian, padded with leading zeros
 	coordinateLength            = 32                     // each of x and y, big-endian
 	compressedPublicKeyLength   = 1 + coordinateLength   // prefix 0x02 or 0x03, then x
 	uncompressedPublicKeyLength = 1 + 2*coordinateLength // prefix 0x04, then x and y
-	symmetricKeyLength          = 32                     // AES-256 or XChaCha20-Poly1305 key, derived by HKDF-SHA256
-	defaultNonceLength          = 16                     // AES-256-GCM nonce of the zero Config
-	shortNonceLength            = 12                     // AES-256-GCM nonce of Config{SymmetricNonceLength: 12}
-	xchachaNonceLength          = 24                     // XChaCha20-Poly1305 nonce
-	tagLength                   = 16                     // authentication tag of either cipher
 )
 
 // Encrypt encrypts msg to the receiver's public key. The ciphertext is the
@@ -56,7 +54,7 @@ func EncryptWithConfig(pubkey *PublicKey, msg []byte, config Config) ([]byte, er
 		return nil, err
 	}
 
-	sealed, err := symEncrypt(key, msg, config.SymmetricAlgorithm, nonceLength)
+	sealed, err := symmetric.Encrypt(key, msg, config.algorithm(), nonceLength)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +84,7 @@ func DecryptWithConfig(privkey *PrivateKey, msg []byte, config Config) ([]byte, 
 	}
 
 	keyLength := config.ephemeralKeyLength()
-	if len(msg) < keyLength+nonceLength+tagLength {
+	if len(msg) < keyLength+nonceLength+symmetric.TagLength {
 		return nil, fmt.Errorf("invalid length of message")
 	}
 
@@ -102,5 +100,5 @@ func DecryptWithConfig(privkey *PrivateKey, msg []byte, config Config) ([]byte, 
 		return nil, err
 	}
 
-	return symDecrypt(key, msg[keyLength:], config.SymmetricAlgorithm, nonceLength)
+	return symmetric.Decrypt(key, msg[keyLength:], config.algorithm(), nonceLength)
 }
