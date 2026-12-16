@@ -2,6 +2,7 @@ package eciesgo_test
 
 import (
 	"crypto/fips140"
+	"flag"
 	"os"
 	"os/exec"
 	"strings"
@@ -78,7 +79,15 @@ func runWithFIPS140Only(t *testing.T) {
 		t.Fatal("GODEBUG=" + fips140Only + " did not turn on strict FIPS 140-3 enforcement")
 	}
 
-	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
+	args := []string{"-test.run=^" + t.Name() + "$", "-test.v"}
+	// With coverage on, go test gives the test binary a -test.gocoverdir
+	// directory, and at exit the binary merges every counter file there into
+	// its coverage report. Giving the child the same directory counts the
+	// lines only FIPS 140-only mode runs.
+	if dir := flag.Lookup("test.gocoverdir"); dir != nil && dir.Value.String() != "" {
+		args = append(args, "-test.gocoverdir="+dir.Value.String())
+	}
+	cmd := exec.Command(os.Args[0], args...)
 	cmd.Env = append(os.Environ(), "GODEBUG="+fips140Only)
 	out, err := cmd.CombinedOutput()
 
