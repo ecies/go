@@ -1,10 +1,8 @@
 // Package x25519 implements the Elliptic Curve Integrated Encryption Scheme
 // (ECIES) with X25519 key agreement (RFC 7748). Encrypt and Decrypt use the
-// ciphertext format of eciespy, eciesjs and eciesrs with X25519 selected:
-// elliptic_curve = "x25519" in eciespy, ellipticCurve = "x25519" in eciesjs,
-// and EllipticCurve::X25519 in eciesrs 0.3 or the x25519 feature in eciesrs
-// 0.2. EncryptWithConfig and DecryptWithConfig take a Config, which can also
-// select a 12-byte AES-256-GCM nonce or XChaCha20-Poly1305.
+// ciphertext format of eciespy, eciesjs and eciesrs with their x25519 option.
+// EncryptWithConfig and DecryptWithConfig take a Config, which can also select
+// a 12-byte AES-256-GCM nonce or XChaCha20-Poly1305.
 //
 // The package has the functions and methods of the root package,
 // github.com/ecies/go/v2, with its own key types, without the root's ECDH
@@ -12,8 +10,7 @@
 // secp256k1 backend.
 //
 // Every function that agrees a key returns an error for a public key of low
-// order, whose shared point with any private key is all zeros, as eciesjs and
-// eciesrs 0.2.16 and later do.
+// order, whose shared point with any private key is all zeros.
 //
 // Go refuses X25519 in its FIPS 140-only mode (GODEBUG=fips140=only), so
 // every function that generates or parses a key returns an error there.

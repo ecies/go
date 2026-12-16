@@ -4,6 +4,9 @@
 // DecryptWithConfig take a Config, which can also select options those
 // libraries support: compressed keys, a 12-byte AES-256-GCM nonce, and
 // XChaCha20-Poly1305.
+//
+// The package github.com/ecies/go/v2/x25519 implements the scheme with X25519
+// key agreement.
 package eciesgo
 
 import (

@@ -81,10 +81,9 @@ func (k *PrivateKey) Equals(priv *PrivateKey) bool {
 
 // Encapsulate returns the symmetric key that k, the sender's private key,
 // shares with the holder of pub's private key: HKDF-SHA256, with no salt or
-// info, of k's public key followed by the shared point, as in eciespy, eciesjs
-// and eciesrs. It returns an error if pub or k is nil or the zero value, or if
-// the shared point is all zeros, which happens when pub is a point of low
-// order.
+// info, of k's public key followed by the shared point. It returns an error if
+// pub or k is nil or the zero value, or if the shared point is all zeros,
+// which happens when pub is a point of low order.
 func (k *PrivateKey) Encapsulate(pub *PublicKey) ([]byte, error) {
 	if pub == nil {
 		return nil, errors.New("public key is empty")

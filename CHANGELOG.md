@@ -2,7 +2,7 @@
 
 ## 2.2.0
 
-- Add the package `github.com/ecies/go/v2/x25519`: ECIES with X25519 key agreement, the format of `elliptic_curve = "x25519"` in eciespy, of `ellipticCurve = "x25519"` in eciesjs, and of `EllipticCurve::X25519` in eciesrs 0.3 or the `x25519` feature in eciesrs 0.2. It has the root package's functions and methods, except `ECDH`, with its own `PrivateKey`, `PublicKey`, `Config` and `SymmetricAlgorithm` types. Keys are 32 bytes, and every function that agrees a key returns an error for a public key of low order. It doesn't import the root package, so it builds no secp256k1 backend. Go refuses X25519 with `GODEBUG=fips140=only`.
+- Add the package `github.com/ecies/go/v2/x25519`: ECIES with X25519 key agreement, in the format of the x25519 option of eciespy, eciesjs and eciesrs. It has the root package's functions and methods, except `ECDH`, with its own `PrivateKey`, `PublicKey`, `Config` and `SymmetricAlgorithm` types. Keys are 32 bytes, and every function that agrees a key returns an error for a public key of low order. It doesn't import the root package, so it builds no secp256k1 backend. Go refuses X25519 with `GODEBUG=fips140=only`.
 
 ## 2.1.0
 
