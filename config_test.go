@@ -2,6 +2,8 @@ package eciesgo_test
 
 import (
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -266,6 +268,15 @@ func TestConfigErrors(t *testing.T) {
 		},
 		{"SymmetricAlgorithm -1", ecies.Config{SymmetricAlgorithm: -1}, "invalid symmetric algorithm: -1"},
 		{"SymmetricAlgorithm 2", ecies.Config{SymmetricAlgorithm: 2}, "invalid symmetric algorithm: 2"},
+		// 256 is 0, AES256GCM, in its low 8 bits, and math.MinInt is 0 in
+		// every bit but its top one, so these catch a conversion of
+		// SymmetricAlgorithm that drops high bits.
+		{"SymmetricAlgorithm 256", ecies.Config{SymmetricAlgorithm: 256}, "invalid symmetric algorithm: 256"},
+		{
+			"SymmetricAlgorithm math.MinInt",
+			ecies.Config{SymmetricAlgorithm: math.MinInt},
+			"invalid symmetric algorithm: " + strconv.Itoa(math.MinInt),
+		},
 		// The algorithm is checked first.
 		{
 			"SymmetricAlgorithm 2, SymmetricNonceLength 8",

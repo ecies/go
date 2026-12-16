@@ -1,4 +1,8 @@
-package eciesgo
+// Package symmetric holds the parts of ECIES that are the same on every
+// curve: the derivation of the symmetric key by HKDF-SHA256, and the
+// authenticated encryption of the message with AES-256-GCM or
+// XChaCha20-Poly1305, in the layout of eciespy, eciesjs and eciesrs.
+package symmetric
 
 import (
 	"bytes"
@@ -10,11 +14,11 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
-// symEncrypt encrypts msg under key with algorithm and a random nonce of
+// Encrypt encrypts msg under key with algorithm and a random nonce of
 // nonceLength bytes: 16 or 12 for AES-256-GCM, 24 for XChaCha20-Poly1305. It
 // returns the nonce, the tag and the encrypted message, in that order, as
 // eciespy, eciesjs and eciesrs lay them out.
-func symEncrypt(key, msg []byte, algorithm SymmetricAlgorithm, nonceLength int) ([]byte, error) {
+func Encrypt(key, msg []byte, algorithm Algorithm, nonceLength int) ([]byte, error) {
 	var aead cipher.AEAD
 	if algorithm == XChaCha20Poly1305 {
 		x, err := chacha20poly1305.NewX(key)
@@ -50,13 +54,13 @@ func symEncrypt(key, msg []byte, algorithm SymmetricAlgorithm, nonceLength int) 
 	return bytes.Join([][]byte{nonce, tag, encrypted}, nil), nil
 }
 
-// symDecrypt decrypts data, laid out as symEncrypt returns it, under key with
+// Decrypt decrypts data, laid out as Encrypt returns it, under key with
 // algorithm and a nonce of nonceLength bytes. The caller checks that data
 // holds at least the nonce and the tag.
-func symDecrypt(key, data []byte, algorithm SymmetricAlgorithm, nonceLength int) ([]byte, error) {
+func Decrypt(key, data []byte, algorithm Algorithm, nonceLength int) ([]byte, error) {
 	nonce := data[:nonceLength]
-	tag := data[nonceLength : nonceLength+tagLength]
-	encrypted := data[nonceLength+tagLength:]
+	tag := data[nonceLength : nonceLength+TagLength]
+	encrypted := data[nonceLength+TagLength:]
 
 	var aead cipher.AEAD
 	if algorithm == XChaCha20Poly1305 {
@@ -97,7 +101,7 @@ func symDecrypt(key, data []byte, algorithm SymmetricAlgorithm, nonceLength int)
 // writes it before the encrypted message, and Open reads it from there. For
 // 16 bytes, Seal and Open take the nonce as an argument.
 func newGCM(block cipher.Block, nonceLength int) (cipher.AEAD, error) {
-	if nonceLength == shortNonceLength {
+	if nonceLength == ShortNonceLength {
 		return cipher.NewGCMWithRandomNonce(block)
 	}
 	return cipher.NewGCMWithNonceSize(block, nonceLength)

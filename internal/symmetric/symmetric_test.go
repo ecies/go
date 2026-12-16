@@ -1,7 +1,9 @@
-package eciesgo
+package symmetric
 
-// Tests of unexported code. Every other test file is in package eciesgo_test
-// and uses only the exported interface.
+// Known-answer tests of the key derivation and of Decrypt, and a round trip
+// through Encrypt, on secrets and symmetric keys the tests choose. The root
+// package's exported functions take neither: they derive the symmetric key by
+// HKDF from the sender's public key and the shared point.
 
 import (
 	"bytes"
@@ -26,20 +28,20 @@ func TestKDF(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			key, err := kdf(tt.secret)
+			key, err := DeriveKey(tt.secret)
 			require.NoError(t, err)
 			require.Equal(t, tt.want, hex.EncodeToString(key))
 		})
 	}
 }
 
-// Vectors with no additional data: AES-256-GCM with the 16-byte nonce Encrypt
-// uses and the 12-byte nonce of Config{SymmetricNonceLength: 12}, and
-// XChaCha20-Poly1305. Each vector's nonce sets the nonce length.
+// Vectors with no additional data for AES-256-GCM with a 16-byte nonce (the
+// default), AES-256-GCM with a 12-byte nonce, and XChaCha20-Poly1305. Each
+// vector's nonce sets the nonce length.
 func TestSymDecrypt(t *testing.T) {
 	tests := []struct {
 		name                                  string
-		algorithm                             SymmetricAlgorithm
+		algorithm                             Algorithm
 		key, nonce, tag, encrypted, plaintext string // hex
 	}{
 		// eciesrs, test_aes_known_key in src/symmetric/mod.rs.
@@ -113,16 +115,16 @@ func TestSymDecrypt(t *testing.T) {
 			nonce := mustDecodeHex(t, tt.nonce)
 			data := mustDecodeHex(t, tt.nonce+tt.tag+tt.encrypted)
 
-			plaintext, err := symDecrypt(mustDecodeHex(t, tt.key), data, tt.algorithm, len(nonce))
+			plaintext, err := Decrypt(mustDecodeHex(t, tt.key), data, tt.algorithm, len(nonce))
 			require.NoError(t, err)
 			require.Equal(t, tt.plaintext, hex.EncodeToString(plaintext))
 		})
 	}
 }
 
-// symEncrypt picks a random nonce, so its output has no known value.
-// TestSymDecrypt pins symDecrypt to the layout eciesjs and eciesrs use, so
-// symDecrypt recovering the message pins the layout symEncrypt writes.
+// Encrypt picks a random nonce, so its output has no known value.
+// TestSymDecrypt pins Decrypt to the layout eciesjs and eciesrs use, so
+// Decrypt recovering the message pins the layout Encrypt writes.
 func TestSymEncrypt(t *testing.T) {
 	key := mustDecodeHex(t, "0000000000000000000000000000000000000000000000000000000000000000")
 	tests := []struct{ name, msg string }{
@@ -131,7 +133,7 @@ func TestSymEncrypt(t *testing.T) {
 	}
 	ciphers := []struct {
 		name        string
-		algorithm   SymmetricAlgorithm
+		algorithm   Algorithm
 		nonceLength int
 	}{
 		{"16-byte nonce", AES256GCM, 16},
@@ -141,11 +143,11 @@ func TestSymEncrypt(t *testing.T) {
 	for _, c := range ciphers {
 		for _, tt := range tests {
 			t.Run(fmt.Sprintf("%s/%s", c.name, tt.name), func(t *testing.T) {
-				data, err := symEncrypt(key, []byte(tt.msg), c.algorithm, c.nonceLength)
+				data, err := Encrypt(key, []byte(tt.msg), c.algorithm, c.nonceLength)
 				require.NoError(t, err)
 				require.Len(t, data, c.nonceLength+16+len(tt.msg)) // nonce, tag, encrypted message
 
-				plaintext, err := symDecrypt(key, data, c.algorithm, c.nonceLength)
+				plaintext, err := Decrypt(key, data, c.algorithm, c.nonceLength)
 				require.NoError(t, err)
 				require.Equal(t, tt.msg, string(plaintext))
 			})

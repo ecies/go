@@ -2,12 +2,9 @@ package eciesgo
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"fmt"
-	"io"
 	"math/big"
 
-	"golang.org/x/crypto/hkdf"
+	"github.com/ecies/go/v2/internal/symmetric"
 )
 
 // sharedPoint returns d·pub on secp256k1. The caller checks that pub is a
@@ -22,17 +19,7 @@ func sharedPoint(pub *PublicKey, d *big.Int) *PublicKey {
 // shared point, both compressed if compressed is true and both uncompressed
 // otherwise, as eciespy, eciesjs and eciesrs do.
 func sharedKey(sender, shared *PublicKey, compressed bool) ([]byte, error) {
-	return kdf(bytes.Join([][]byte{sender.Bytes(compressed), shared.Bytes(compressed)}, nil))
-}
-
-func kdf(secret []byte) (key []byte, err error) {
-	key = make([]byte, symmetricKeyLength)
-	kdf := hkdf.New(sha256.New, secret, nil, nil)
-	if _, err := io.ReadFull(kdf, key); err != nil {
-		return nil, fmt.Errorf("cannot read secret from HKDF reader: %w", err)
-	}
-
-	return key, nil
+	return symmetric.DeriveKey(bytes.Join([][]byte{sender.Bytes(compressed), shared.Bytes(compressed)}, nil))
 }
 
 func zeroPad(b []byte, length int) []byte {
